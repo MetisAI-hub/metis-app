@@ -1,0 +1,46 @@
+# Metis
+
+AI sales coach for reps in every industry. Version 1 ships two modes:
+
+- **Agon**: practise against an AI buyer who hides a target, a walk-away, an alternative and a deadline. No clock; the buyer ends the round like a real call. Then a verdict scores you stage by stage, with quotes, fixes, a re-do of the moment you lost them and the next drill.
+- **Playbook**: the Metis method (7 stages), 22 principles, the inner game and the never-list. Every buyer and verdict is judged against it.
+
+Live (in-call cues) and Review (real call review) come after launch.
+
+## How it is built
+
+| Part | Where | What it does |
+|---|---|---|
+| Phone app | `src/` | Expo (React Native, TypeScript) with Expo Router. One codebase for iPhone and Android. |
+| Screens | `src/app/` | `onboarding`, Home `(tabs)/index`, `(tabs)/agon`, `(tabs)/book`, `ring`, `verdict`, `stage/[key]` |
+| Playbook content | `src/content/` | Stages, principles, mindset, never-list, drills |
+| Coach server | `supabase/functions/coach/` | Supabase Edge Function. The only code that talks to Claude (Sonnet 5.5). Holds the API key; the app never does. |
+
+Until Supabase is set up, the app runs on a **scripted demo buyer** (`src/lib/demo.ts`) so every screen can be tapped through. It is not the real coach.
+
+## Run it
+
+```bash
+npm install
+npx expo start
+```
+
+Scan the QR code with the Expo Go app on your phone, or press `w` for a browser preview.
+
+## Turn on the real coach
+
+1. Create a Supabase project and an Anthropic API key (Claude Console).
+2. Deploy the coach and give it the key:
+   ```bash
+   npx supabase login
+   npx supabase link --project-ref <your-project-ref>
+   npx supabase secrets set ANTHROPIC_API_KEY=<your key>
+   npx supabase functions deploy coach
+   ```
+3. Copy `.env.example` to `.env`, fill in the project URL and anon key, restart `npx expo start`.
+
+Set a monthly spend cap and a 50% alert in the Claude Console before real users arrive.
+
+## Next build steps
+
+Sign-in and profiles in Supabase (and account deletion), per-user daily round limits in the coach, voice rounds (Deepgram), the Ladder and reminders, RevenueCat paywall, then TestFlight / Play closed beta.

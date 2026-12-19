@@ -1,0 +1,5 @@
+# Supabase project settings used by `supabase functions deploy`.
+[functions.coach]
+# Callers must send the project's anon key (the app does). Per-user checks
+# arrive with sign-in in build step 4.
+verify_jwt = true

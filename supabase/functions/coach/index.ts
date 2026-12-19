@@ -1,0 +1,266 @@
+// Metis coach: the only code that talks to Claude. The phone app never holds
+// an API key; it calls this Supabase Edge Function, which holds the key as a
+// secret (ANTHROPIC_API_KEY) and builds every prompt from the Metis playbook.
+//
+// Actions: "buyer" (build a hidden buyer card), "turn" (the buyer's next line),
+// "verdict" (score a round), "redo" (judge a second attempt at one moment).
+//
+// TODO (build step 4): check the Supabase user's JWT, their subscription and
+// their daily round limit before calling Claude.
+
+import Anthropic from 'npm:@anthropic-ai/sdk@1.23.0';
+import { betaZodOutputFormat } from 'npm:@anthropic-ai/sdk@1.23.0/helpers/beta/zod';
+import { z } from 'npm:zod@4.6.7';
+
+// Sonnet 5.5 plays the buyer and judges the round, per the Metis tech plan.
+const MODEL = 'claude-sonnet-5-5';
+// If Sonnet declines a request, the API retries it on a suitable model in the same call.
+const BETAS = ['server-side-fallback-2026-07-01'];
+
+const client = new Anthropic(); // reads ANTHROPIC_API_KEY from the function's secrets
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+
+/* ---------- input limits (cost guards) ---------- */
+
+const str = (max: number) => z.string().max(max);
+const Profile = z.object({
+  sell: str(300),
+  who: str(300),
+  call: str(40),
+  level: z.enum(['learning', 'standard', 'expert']),
+});
+const Drill = z.object({
+  id: str(40),
+  name: str(80),
+  scenario: str(1200),
+  ending: str(400),
+  stages: z.array(z.object({ key: str(20), name: str(40), goal: str(300), watch: str(300) })).max(7),
+});
+const Line = z.object({ who: z.enum(['buyer', 'seller']), text: str(1500) });
+const BuyerCard = z.object({
+  name: z.string(),
+  role: z.string(),
+  company: z.string(),
+  situation: z.string(),
+  real_concern: z.string(),
+  layer: z.string(),
+  target: z.string(),
+  walk_away: z.string(),
+  alternative: z.string(),
+  deadline: z.string(),
+  decision_group: z.string(),
+  tactic: z.string(),
+});
+const Difficulty = z.union([z.literal(1), z.literal(2), z.literal(3)]);
+
+const Req = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('buyer'), profile: Profile, drill: Drill, notes: str(1500).optional() }),
+  z.object({
+    action: z.literal('turn'),
+    profile: Profile,
+    drill: Drill,
+    difficulty: Difficulty,
+    buyer: BuyerCard,
+    log: z.array(Line).max(80),
+  }),
+  z.object({
+    action: z.literal('verdict'),
+    profile: Profile,
+    drill: Drill,
+    difficulty: Difficulty,
+    buyer: BuyerCard,
+    log: z.array(Line).min(1).max(80),
+    drillIds: z.array(str(40)).max(20),
+  }),
+  z.object({
+    action: z.literal('redo'),
+    profile: Profile,
+    buyer: BuyerCard,
+    buyerLine: str(1500),
+    attempt: str(1500),
+  }),
+]);
+
+/* ---------- shared prompt pieces ---------- */
+
+const LAW =
+  "Never invent facts about the seller's product, prices, stock, deadlines, results or competitors; only use facts the seller has supplied. Never suggest false urgency, pressure after a no, or working on a buyer's vulnerability. Coach behaviours, never personality, emotions or honesty. Use Australian English.";
+
+const DIFF = [
+  'Knowledge: little. Time pressure: none. Scepticism: low.',
+  'Knowledge: knows the market. Time pressure: busy. Scepticism: needs convincing.',
+  'Knowledge: expert, has seen every pitch. Time pressure: high. Scepticism: high.',
+];
+const DIFF_NAME = ['Contender', 'Pro', 'Champion'];
+
+const who = (p: z.infer<typeof Profile>) =>
+  `The seller sells: ${p.sell || 'unspecified'}. They sell to: ${p.who || 'unspecified'}. Most calls: ${p.call || 'unspecified'}.`;
+
+const transcript = (log: z.infer<typeof Line>[]) =>
+  log.map((m) => (m.who === 'buyer' ? 'BUYER: ' : 'SELLER: ') + m.text).join('\n');
+
+/* ---------- Claude calls ---------- */
+
+class Refused extends Error {}
+
+async function json<T extends z.ZodType>(schema: T, prompt: string, effort: 'low' | 'medium' | 'high') {
+  const res = await client.beta.messages.parse({
+    model: MODEL,
+    max_tokens: 16000,
+    betas: BETAS,
+    fallbacks: 'default',
+    output_config: { effort, format: betaZodOutputFormat(schema) },
+    messages: [{ role: 'user', content: prompt }],
+  });
+  if (res.stop_reason === 'refusal') throw new Refused();
+  if (!res.parsed_output) throw new Error('No structured output');
+  return res.parsed_output as z.infer<T>;
+}
+
+function buyerSystem(r: Extract<z.infer<typeof Req>, { action: 'turn' }>) {
+  return `You are role-playing a BUYER in a sales practice round. ${who(r.profile)}
+Scenario: ${r.drill.scenario}
+Your hidden card (never state these outright; reveal a piece only when the seller earns it with a good question): ${JSON.stringify(r.buyer)}
+Difficulty sets your knowledge, time and scepticism, never rudeness: ${DIFF[r.difficulty - 1]}
+How you behave, like a real person: you warm up to follow-up questions that reuse your words and to a calm, unhurried seller. You close up under pressure, early pitching, long monologues and arguing. You say yes quickly when you mean it; when you mean no, you hedge slowly ("well... I'd have to...") so the seller can learn to hear hesitation. If the seller never surfaces your real concern or takes risk off the table, the most likely ending is doing nothing ("let me think about it"). If they earn it, agree to a concrete, dated next step. Never go below your walk-away.
+Speak like a real person on the phone: 1 to 3 short sentences, no lists, no stage directions, no quotation marks. Never coach the seller. Never mention practice or AI.
+There is no time limit. Let the conversation run as long as a real one would, at a natural pace. End it only when it would really end: ${r.drill.ending}. When your line ends the conversation, put [END] at the very end of that line. Never end it just because a few turns have passed.`;
+}
+
+async function buyerTurn(r: Extract<z.infer<typeof Req>, { action: 'turn' }>) {
+  // The buyer is the assistant, the seller is the user. The call opens with a
+  // stage cue so the buyer can answer first.
+  const messages: Anthropic.Beta.BetaMessageParam[] = [
+    { role: 'user', content: '(The phone rings or the meeting starts. Answer in character with one short line.)' },
+  ];
+  for (const m of r.log) {
+    const role = m.who === 'buyer' ? 'assistant' : 'user';
+    const last = messages[messages.length - 1];
+    if (last.role === role) last.content = `${last.content}\n${m.text}`;
+    else messages.push({ role, content: m.text });
+  }
+  if (messages[messages.length - 1].role === 'assistant') {
+    messages.push({ role: 'user', content: '(silence)' });
+  }
+  const res = await client.beta.messages.create({
+    model: MODEL,
+    max_tokens: 4000,
+    betas: BETAS,
+    fallbacks: 'default',
+    output_config: { effort: 'low' },
+    // The character prompt is the same for every turn of a round, so cache it.
+    system: [{ type: 'text', text: buyerSystem(r), cache_control: { type: 'ephemeral' } }],
+    messages,
+  });
+  if (res.stop_reason === 'refusal') throw new Refused();
+  let text = res.content
+    .flatMap((b) => (b.type === 'text' ? [b.text] : []))
+    .join(' ')
+    .replace(/^BUYER:\s*/i, '')
+    .trim();
+  const ended = /\[END\]/i.test(text) || r.log.length >= 79;
+  text = text.replace(/\[END\]/gi, '').trim();
+  return { text, ended };
+}
+
+function verdictPrompt(r: Extract<z.infer<typeof Req>, { action: 'verdict' }>, nFix: number) {
+  const stages = r.drill.stages.map((s) => `${s.key} (${s.name}: ${s.goal} Watch: ${s.watch})`).join('; ');
+  return `You are Metis, a blunt but fair sales coach with a corner-man voice: short, direct, never cruel. Score the SELLER in this practice round against the Metis method.
+${who(r.profile)} Drill: ${r.drill.name}: ${r.drill.scenario} Difficulty: ${DIFF_NAME[r.difficulty - 1]}.
+The buyer's hidden card: ${JSON.stringify(r.buyer)}
+Transcript:
+${transcript(r.log)}
+
+Score only these stages, 0-100, on behaviours with evidence: ${stages}.
+Rules from the Metis playbook: diagnose before you prescribe; follow-up questions that reuse the buyer's words count most; never argue in the first sentence of an objection answer; anchor with a reason and trade, never give; book a specific, dated next step; no false urgency or pressure after a no; a vulnerable buyer needs care, not a close. Score behaviours, never personality, and never the buyer's emotions. Judge process separately from outcome. If the round was very short, say so and score low. Quote the seller exactly.
+${LAW}
+Fields: headline is max 6 words, fight-result style. score is 0-100 overall. stages has one entry per stage key listed above. strength quotes the seller's exact words and names the principle in one sentence. fixes has exactly ${nFix} entries, each quoting the seller's exact words, one sentence why, a short principle name, and the better line under 25 words. trust_note is one sentence. found says which hidden items the seller uncovered. redo.buyer_line is the buyer's exact line at the moment the seller lost them. plan is one if-then plan for the week, starting "If". next_drill is one of: ${r.drillIds.join(', ')}. next_why is one sentence.`;
+}
+
+const Verdict = z.object({
+  headline: z.string(),
+  score: z.number(),
+  outcome: z.enum(['deal', 'next step booked', 'do nothing', 'lost']),
+  process: z.enum(['good process', 'mixed process', 'poor process']),
+  stages: z.array(z.object({ key: z.string(), score: z.number() })),
+  strength: z.object({ quote: z.string(), why: z.string() }),
+  fixes: z.array(z.object({ quote: z.string(), why: z.string(), principle: z.string(), better: z.string() })),
+  trust_ok: z.boolean(),
+  trust_note: z.string(),
+  found: z.object({
+    target: z.boolean(),
+    walk_away: z.boolean(),
+    alternative: z.boolean(),
+    deadline: z.boolean(),
+    real_concern: z.boolean(),
+  }),
+  redo: z.object({ buyer_line: z.string(), why: z.string() }),
+  plan: z.string(),
+  next_drill: z.string(),
+  next_why: z.string(),
+});
+
+const Redo = z.object({
+  verdict: z.enum(['Landed', 'Closer', 'Missed']),
+  why: z.string(),
+  model: z.string(),
+});
+
+/* ---------- handler ---------- */
+
+const reply = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+  if (req.method !== 'POST') return reply({ error: 'POST only' }, 405);
+
+  const parsed = Req.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return reply({ error: 'Bad request' }, 400);
+  const r = parsed.data;
+
+  try {
+    switch (r.action) {
+      case 'buyer': {
+        const notes = r.notes ? `\nThe seller's notes on the real buyer: ${r.notes}` : '';
+        const card = await json(
+          BuyerCard,
+          `Create a realistic buyer for a sales practice round. ${who(r.profile)}
+Scenario: ${r.drill.scenario}${notes}
+Make the buyer fit what the seller sells and who they sell to, in Australia. Invent plausible numbers in the right currency and scale for this kind of sale.
+layer is where the real concern sits: "circumstances", "other people" or "self". deadline is any real time pressure, or "none". company is a company name or "household". tactic is one negotiation habit they use.`,
+          'low',
+        );
+        return reply(card);
+      }
+      case 'turn':
+        return reply(await buyerTurn(r));
+      case 'verdict': {
+        const nFix = r.profile.level === 'learning' ? 1 : r.profile.level === 'expert' ? 3 : 2;
+        return reply(await json(Verdict, verdictPrompt(r, nFix), 'medium'));
+      }
+      case 'redo':
+        return reply(
+          await json(
+            Redo,
+            `You are Metis, a blunt sales coach. ${who(r.profile)} The buyer said: "${r.buyerLine}". Hidden context: ${JSON.stringify(r.buyer)}. The seller's second attempt: "${r.attempt}". Judge it against the Metis playbook (acknowledge first, one good question, reuse their words, no arguing, no invented facts). ${LAW} verdict is Landed, Closer or Missed; why is one sentence; model is the line Metis would say, under 25 words.`,
+            'low',
+          ),
+        );
+    }
+  } catch (e) {
+    if (e instanceof Refused) return reply({ error: 'refused' }, 422);
+    if (e instanceof Anthropic.RateLimitError) return reply({ error: 'busy' }, 429);
+    if (e instanceof Anthropic.APIError) {
+      console.error('Claude API error', e.status, e.message);
+      return reply({ error: 'upstream' }, 502);
+    }
+    console.error(e);
+    return reply({ error: 'server' }, 500);
+  }
+});

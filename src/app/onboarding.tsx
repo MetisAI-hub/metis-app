@@ -1,0 +1,88 @@
+// Corner setup: five answers that every buyer, verdict and drill is built around.
+import { router } from 'expo-router';
+import { useState } from 'react';
+import { View } from 'react-native';
+
+import { Field, Q } from '@/components/field';
+import { Screen } from '@/components/screen';
+import { Body, Button, Head, Label, Segmented } from '@/components/ui';
+import { CALL_TYPES, LEVELS } from '@/content/drills';
+import { STAGES, type StageKey } from '@/content/playbook';
+import { useStore, type CallType, type Level } from '@/lib/store';
+import { color, space } from '@/theme';
+
+export default function Onboarding() {
+  const { state, update, reset } = useStore();
+  const editing = !!state.profile;
+  const [sell, setSell] = useState(state.profile?.sell ?? '');
+  const [who, setWho] = useState(state.profile?.who ?? '');
+  const [call, setCall] = useState<CallType | undefined>(state.profile?.call);
+  const [level, setLevel] = useState<Level | undefined>(state.profile?.level);
+  const [lose, setLose] = useState<StageKey | undefined>(state.profile?.lose);
+  const [err, setErr] = useState('');
+  const [confirmWipe, setConfirmWipe] = useState(false);
+
+  const save = () => {
+    if (!sell.trim()) return setErr('Tell Metis what you sell. Everything is built on it.');
+    if (!call || !level || !lose) return setErr('Answer all five. It takes ten seconds.');
+    update((s) => ({ ...s, profile: { sell: sell.trim(), who: who.trim(), call, level, lose } }));
+    router.replace('/');
+  };
+
+  return (
+    <Screen>
+      <Label>METIS / CORNER SETUP</Label>
+      <Head size="hero" style={{ marginTop: space.sm }}>
+        {editing ? 'Your\n' : 'Get in\n'}
+        <Head size="hero" style={{ color: color.blaze }}>
+          {editing ? 'corner.' : 'the corner.'}
+        </Head>
+      </Head>
+      <Body dim style={{ marginTop: space.md }}>
+        Five answers. Metis builds every buyer, verdict and drill around them.
+      </Body>
+
+      <Field label="What do you sell?" value={sell} onChange={setSell} placeholder="e.g. Solar systems to homeowners" />
+      <Field label="Who do you sell to?" value={who} onChange={setWho} placeholder="e.g. Families in the outer suburbs" />
+
+      <Q>Most of your calls are</Q>
+      <Segmented items={CALL_TYPES} value={call} onChange={(v) => setCall(v as CallType)} columns={2} />
+
+      <Q>Your level</Q>
+      <Segmented items={LEVELS} value={level} onChange={(v) => setLevel(v as Level)} />
+
+      <Q>Where do you lose deals?</Q>
+      <View style={{ gap: 6 }}>
+        {STAGES.slice(1, 6).map((s) => (
+          <Button
+            key={s.key}
+            kind="key"
+            title={s.name}
+            sub={s.flags.slice(0, 2).join(', ')}
+            selected={lose === s.key}
+            onPress={() => setLose(s.key)}
+          />
+        ))}
+      </View>
+
+      <Button title={editing ? 'Save my corner' : 'Ready. Ring the bell.'} onPress={save} />
+      {err ? <Body style={{ color: color.blaze, marginTop: space.sm }}>{err}</Body> : null}
+
+      {editing ? (
+        <>
+          <Button kind="ghost" title="Back" onPress={() => router.back()} />
+          <Button
+            kind="ghost"
+            title={confirmWipe ? 'Tap again to wipe every score and round' : 'Wipe my corner and start again'}
+            onPress={() => {
+              if (!confirmWipe) return setConfirmWipe(true);
+              reset();
+              router.replace('/onboarding');
+            }}
+            style={{ marginTop: space.xl }}
+          />
+        </>
+      ) : null}
+    </Screen>
+  );
+}
