@@ -216,9 +216,35 @@ const Redo = z.object({
 const reply = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
 
+const MAX_AUDIO = 4_000_000; // about two minutes of speech at the app's recording settings
+
+async function hear(req: Request) {
+  const key = Deno.env.get('DEEPGRAM_API_KEY');
+  if (!key) return reply({ error: 'voice-off' }, 503);
+  const audio = await req.arrayBuffer();
+  if (!audio.byteLength) return reply({ error: 'Bad request' }, 400);
+  if (audio.byteLength > MAX_AUDIO) return reply({ error: 'too long' }, 413);
+  const res = await fetch('https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&language=en', {
+    method: 'POST',
+    headers: { Authorization: `Token ${key}`, 'Content-Type': req.headers.get('content-type')! },
+    body: audio,
+  });
+  if (res.status === 429) return reply({ error: 'busy' }, 429);
+  if (!res.ok) {
+    console.error('Deepgram error', res.status, await res.text().catch(() => ''));
+    return reply({ error: 'upstream' }, 502);
+  }
+  const out = await res.json();
+  const text: string = out?.results?.channels?.[0]?.alternatives?.[0]?.transcript ?? '';
+  return reply({ text: text.trim() });
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return reply({ error: 'POST only' }, 405);
+
+  // Voice: the app posts the rep's recording as raw audio; Deepgram turns it into text.
+  if ((req.headers.get('content-type') ?? '').startsWith('audio/')) return hear(req);
 
   const parsed = Req.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return reply({ error: 'Bad request' }, 400);

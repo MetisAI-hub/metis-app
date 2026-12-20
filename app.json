@@ -34,6 +34,12 @@
           "image": "./assets/splash-icon.png",
           "imageWidth": 96
         }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Metis uses the microphone so you can talk to the practice buyer, like a real call."
+        }
       ]
     ],
     "scheme": "metis",

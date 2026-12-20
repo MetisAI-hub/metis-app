@@ -1,17 +1,20 @@
-// In the ring: a live text conversation with the hidden buyer. No countdown;
-// the clock counts up and the buyer ends the round when a real call would end.
+// In the ring: a live conversation with the hidden buyer, like a phone call.
+// The buyer talks out loud; the rep holds the button to talk back (or types).
+// No countdown: the clock counts up and the buyer ends the round when a real
+// call would end.
 import { router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Body, Button, Head, Label } from '@/components/ui';
 import { DIFFICULTIES } from '@/content/drills';
 import { stageByKey } from '@/content/playbook';
-import { buyerTurn, errorText } from '@/lib/coach';
+import { buyerTurn, CoachError, errorText, hear } from '@/lib/coach';
 import { useRound } from '@/lib/round';
 import { useStore } from '@/lib/store';
 import type { Line } from '@/lib/types';
+import { hush, say as speak, useMic } from '@/lib/voice';
 import { color, font, radius, space } from '@/theme';
 
 export default function Ring() {
@@ -24,6 +27,13 @@ export default function Ring() {
   const [secs, setSecs] = useState(0);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const opened = useRef(false);
+  const mic = useMic();
+  const [typing, setTyping] = useState(false);
+  const [voiceOn, setVoiceOn] = useState(true);
+  const voiceRef = useRef(true);
+  voiceRef.current = voiceOn;
+  const [talking, setTalking] = useState(false);
+  const [hearing, setHearing] = useState(false);
 
   const log = round?.log ?? [];
 
@@ -36,10 +46,15 @@ export default function Ring() {
         const r = await buyerTurn(state.profile!, round.drill, round.difficulty, round.buyer, current);
         const next = [...current, { who: 'buyer' as const, text: r.text }];
         setRound((rd) => (rd ? { ...rd, log: next } : rd));
-        if (r.ended) {
-          setOver(true);
-          setTimeout(() => router.replace('/verdict'), 2200);
-        }
+        if (r.ended) setOver(true);
+        const toVerdict = () => r.ended && setTimeout(() => router.replace('/verdict'), 900);
+        if (voiceRef.current) {
+          setTalking(true);
+          speak(r.text, () => {
+            setTalking(false);
+            toVerdict();
+          });
+        } else if (r.ended) setTimeout(() => router.replace('/verdict'), 2200);
       } catch (e) {
         setErr(errorText(e));
       } finally {
@@ -56,6 +71,9 @@ export default function Ring() {
       buyerSpeaks([]);
     }
   }, [round, buyerSpeaks]);
+
+  // Stop the buyer's voice when leaving the ring.
+  useEffect(() => hush, []);
 
   useEffect(() => {
     if (over) return;
@@ -74,16 +92,68 @@ export default function Ring() {
     );
   }
 
-  const send = () => {
-    const t = say.trim();
+  const sendLine = (t: string) => {
     if (!t || busy || over) return;
     const next = [...log, { who: 'seller' as const, text: t }];
-    setSay('');
     setRound({ ...round, log: next });
     buyerSpeaks(next);
   };
 
+  const send = () => {
+    const t = say.trim();
+    if (!t) return;
+    setSay('');
+    sendLine(t);
+  };
+
+  const talkStart = async () => {
+    if (busy || over || hearing) return;
+    setErr('');
+    hush();
+    setTalking(false);
+    const r = await mic.start();
+    if (r === 'denied') setErr('Metis needs your microphone. Turn it on in your phone Settings, or tap "Type instead".');
+    if (r === 'failed') setErr('The microphone would not start. Try again, or tap "Type instead".');
+  };
+
+  const talkEnd = async () => {
+    const uri = await mic.finish();
+    if (!uri) return;
+    setHearing(true);
+    try {
+      const text = (await hear(uri)).trim();
+      if (!text) setErr('Didn\'t catch that. Hold the button the whole time you talk.');
+      else sendLine(text);
+    } catch (e) {
+      setErr(errorText(e));
+      if (e instanceof CoachError && e.kind === 'voiceoff') setTyping(true);
+    } finally {
+      setHearing(false);
+    }
+  };
+
+  const toggleVoice = () => {
+    if (voiceOn) {
+      hush();
+      setTalking(false);
+    }
+    setVoiceOn(!voiceOn);
+  };
+
+  const firstName = round.buyer.name.split(' ')[0];
+  const micLabel = mic.on
+    ? 'Listening. Let go to send.'
+    : hearing
+      ? 'Hearing you…'
+      : busy
+        ? `${firstName} is thinking…`
+        : talking
+          ? `${firstName} is talking. Hold to cut in.`
+          : 'Hold to talk';
+  const micOff = busy || over || hearing;
+
   const end = () => {
+    hush();
     if (!log.some((l) => l.who === 'seller')) {
       setRound(null);
       router.back();
@@ -141,20 +211,41 @@ export default function Ring() {
             ) : null}
           </ScrollView>
 
-          <View style={s.composer}>
-            <TextInput
-              value={say}
-              onChangeText={setSay}
-              placeholder="Your move…"
-              placeholderTextColor={color.dim}
-              multiline
-              editable={!over}
-              accessibilityLabel="Your line"
-              style={s.input}
-              onSubmitEditing={send}
-              blurOnSubmit={false}
-            />
-            <Button kind="key" title="SEND" disabled={busy || over || !say.trim()} onPress={send} style={s.send} />
+          {typing ? (
+            <View style={s.composer}>
+              <TextInput
+                value={say}
+                onChangeText={setSay}
+                placeholder="Your move…"
+                placeholderTextColor={color.dim}
+                multiline
+                editable={!over}
+                accessibilityLabel="Your line"
+                style={s.input}
+                onSubmitEditing={send}
+                blurOnSubmit={false}
+              />
+              <Button kind="key" title="SEND" disabled={busy || over || !say.trim()} onPress={send} style={s.send} />
+            </View>
+          ) : (
+            <Pressable
+              onPressIn={talkStart}
+              onPressOut={talkEnd}
+              disabled={micOff}
+              accessibilityRole="button"
+              accessibilityLabel="Hold to talk"
+              style={[s.mic, mic.on && s.micOn, micOff && { opacity: 0.45 }]}>
+              <View style={[s.dot, mic.on && s.dotOn]} />
+              <Text style={[s.micText, mic.on && { color: color.bg }]}>{micLabel}</Text>
+            </Pressable>
+          )}
+          <View style={s.opts}>
+            <Pressable onPress={() => setTyping(!typing)} hitSlop={10} accessibilityRole="button">
+              <Label>{typing ? 'TALK INSTEAD' : 'TYPE INSTEAD'}</Label>
+            </Pressable>
+            <Pressable onPress={toggleVoice} hitSlop={10} accessibilityRole="button">
+              <Label hot={voiceOn}>{voiceOn ? 'BUYER VOICE ON' : 'BUYER VOICE OFF'}</Label>
+            </Pressable>
           </View>
           <Button kind="ghost" title="End and score" disabled={over} onPress={end} />
         </View>
@@ -194,4 +285,21 @@ const s = StyleSheet.create({
     padding: space.md,
   },
   send: { justifyContent: 'center', minWidth: 76 },
+  mic: {
+    minHeight: 76,
+    borderRadius: radius.md,
+    borderWidth: 2,
+    borderColor: color.blaze,
+    backgroundColor: color.blazeDeep,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space.sm,
+    paddingHorizontal: space.md,
+  },
+  micOn: { backgroundColor: color.blaze },
+  dot: { width: 14, height: 14, borderRadius: 7, backgroundColor: color.blaze },
+  dotOn: { backgroundColor: color.bg },
+  micText: { fontFamily: font.monoBold, fontSize: 15, color: color.bone, textTransform: 'uppercase', letterSpacing: 1 },
+  opts: { flexDirection: 'row', justifyContent: 'space-between', marginTop: space.md },
 });
