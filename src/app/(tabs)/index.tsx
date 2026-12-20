@@ -74,7 +74,7 @@ export default function Home() {
   const work = [
     { title: `${today.drill.name}, one round`, meta: 'AGON', done: roundToday, go: () => router.push({ pathname: '/agon', params: { drill: today.drill.id } }) },
     { title: 'Re-do the moment you lost them', meta: 'AGON / VERDICT', done: redoToday, go: () => router.push('/agon') },
-    { title: `Lesson: ${lessonStage.name}`, meta: 'BOOK', done: false, go: () => router.push(`/stage/${lessonStage.key}`) },
+    { title: `Lesson: ${lessonStage.name}`, meta: 'BOOK', done: (state.lessons?.[lessonStage.key] ?? 0) >= t0, go: () => router.push(`/lesson/${lessonStage.key}`) },
   ];
 
   // The week: Monday to Sunday, filled where a round was fought.
