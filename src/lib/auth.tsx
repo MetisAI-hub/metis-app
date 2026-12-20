@@ -1,4 +1,6 @@
 // Who is signed in. Accounts use a one-time code sent by email: no passwords.
+// The one exception is an account we set a password on ourselves (App Review
+// and test accounts), because nobody there can read the email a code goes to.
 import type { Session } from '@supabase/supabase-js';
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
@@ -47,6 +49,12 @@ export async function sendCode(email: string) {
 /** Step 2: check the code from the email. */
 export async function checkCode(email: string, token: string) {
   const { error } = await supabase.auth.verifyOtp({ email, token, type: 'email' });
+  if (error) throw error;
+}
+
+/** For an account that was given a password by us (App Review, test accounts). */
+export async function passwordSignIn(email: string, password: string) {
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) throw error;
 }
 

@@ -71,6 +71,8 @@ and redeploy the coach. Demo builds (`EXPO_PUBLIC_DEMO=1`) skip sign-in.
 
 The Ladder ranks reps by the points their scored rounds and re-dos earn each week and each camp (month). The coach adds the points on the server (`ladder_add`), so run the latest `supabase/setup.sql` in the Supabase SQL editor and redeploy the coach after pulling this change. Until then the app still works: rounds simply earn no points and the Ladder screen says it is not switched on yet.
 
+Handles are checked on the server before they go on the board (`ladder_handle_ok` in `supabase/setup.sql`): swear words, slurs and names that pretend to be Metis are turned away, including the usual spelling tricks. The word lists are in that function, so run `setup.sql` again after changing them.
+
 Camps are monthly and need no server setup. The camp themes, the month's work and the score to win are in `src/lib/camp.ts`.
 
 ## Tester accounts
@@ -83,6 +85,10 @@ where id = (select id from auth.users where email = 'you@example.com');
 ```
 
 Close the app before you run it, then open it again. Use `'{"tester": false}'` to turn it off.
+
+## App Review account
+
+Apple's reviewers cannot read the email a sign-in code goes to, so the sign-in screen has a second path, "I was given a password". It only works for an account that has a password set, and the app never sets one. To make the review account: in Supabase open Authentication, Users, Add user, Create new user, type an email and a password, and tick Auto Confirm User. Put that email and password in the App Review notes in App Store Connect, never in this repo.
 
 ## TestFlight build (iPhone)
 

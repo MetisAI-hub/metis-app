@@ -112,7 +112,47 @@ $$;
 revoke execute on function public.ladder_add(uuid, int, boolean, int, int, int) from public, anon, authenticated;
 grant execute on function public.ladder_add(uuid, int, boolean, int, int, int) to service_role;
 
--- A rep joins the ladder (or changes their handle). Returns 'ok', 'taken' or 'bad'.
+-- Is this handle fit to show on a public board? Reads through the usual tricks
+-- (numbers for letters, dots and spaces between letters, stretched letters).
+-- "hard" words are blocked anywhere in the handle; "soft" words only when they
+-- stand alone, so names like Cassidy, Hancock, Harshit or Essex still pass. Names that
+-- pretend to be us (Metis, admin, support) are kept back too.
+create or replace function public.ladder_handle_ok(h text)
+returns boolean
+language plpgsql
+immutable
+set search_path = ''
+as $$
+declare
+  low text := translate(lower(coalesce(h, '')), '013457@$!', 'oieastasi');
+  squashed text := regexp_replace(low, '[^a-z]', '', 'g');
+  flat text := regexp_replace(squashed, '(.)\1+', '\1', 'g');
+  capped text := regexp_replace(squashed, '(.)\1{2,}', '\1\1', 'g');
+  hard text[] := array[
+    'fuck', 'fuk', 'cunt', 'bitch', 'whore', 'slut', 'wanker', 'pussy', 'penis', 'vagina', 'dildo',
+    'bullshit', 'shithead', 'shitface', 'shitty', 'dipshit', 'eatshit',
+    'asshole', 'arsehole', 'dickhead', 'bollock', 'jizz', 'porn', 'rapist', 'pedoph', 'paedo', 'molest',
+    'nigger', 'nigga', 'faggot', 'retard', 'tranny', 'nazi', 'hitler',
+    'metis', 'admin', 'moderator', 'official', 'support'];
+  soft text[] := array[
+    'ass', 'arse', 'shit', 'shits', 'cock', 'cum', 'tit', 'tits', 'fag', 'homo', 'rape', 'sex', 'anal',
+    'twat', 'prick', 'piss', 'wank', 'pedo', 'spic', 'chink', 'coon', 'dyke', 'kike', 'gook', 'abo',
+    'staff', 'mod'];
+  w text;
+begin
+  foreach w in array hard loop
+    if position(w in squashed) > 0 or position(w in capped) > 0 then return false; end if;
+    if w !~ '(.)\1' and position(w in flat) > 0 then return false; end if;
+  end loop;
+  foreach w in array regexp_split_to_array(low, '[^a-z]+') loop
+    if w = any(soft) then return false; end if;
+  end loop;
+  return true;
+end;
+$$;
+
+-- A rep joins the ladder (or changes their handle). Returns 'ok', 'taken', 'bad'
+-- (wrong shape) or 'blocked' (not fit for a public board).
 -- Handles are 3 to 16 characters: letters, numbers, spaces, dots, dashes, underscores.
 create or replace function public.ladder_join(new_handle text, my_belt int)
 returns text
@@ -126,6 +166,7 @@ declare
 begin
   if uid is null then return 'signed-out'; end if;
   if h !~ '^[A-Za-z0-9][A-Za-z0-9 ._-]{1,14}[A-Za-z0-9]$' then return 'bad'; end if;
+  if not public.ladder_handle_ok(h) then return 'blocked'; end if;
   begin
     insert into public.ladder_names (user_id, handle, belt)
       values (uid, h, greatest(0, least(coalesce(my_belt, 0), 4)))
