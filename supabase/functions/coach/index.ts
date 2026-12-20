@@ -55,10 +55,24 @@ const BuyerCard = z.object({
   deadline: z.string(),
   decision_group: z.string(),
   tactic: z.string(),
+  voice: z.enum(['feminine', 'masculine']),
 });
 const Difficulty = z.union([z.literal(1), z.literal(2), z.literal(3)]);
 
+// Deepgram Aura-2 voices the buyer can speak with (Australian and British first).
+const VOICES = [
+  'aura-2-theia-en',
+  'aura-2-hyperion-en',
+  'aura-2-pandora-en',
+  'aura-2-draco-en',
+  'aura-2-thalia-en',
+  'aura-2-helena-en',
+  'aura-2-orion-en',
+  'aura-2-arcas-en',
+] as const;
+
 const Req = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('speak'), text: str(1200), voice: z.enum(VOICES) }),
   z.object({ action: z.literal('buyer'), profile: Profile, drill: Drill, notes: str(1500).optional() }),
   z.object({
     action: z.literal('turn'),
@@ -239,6 +253,22 @@ async function hear(req: Request) {
   return reply({ text: text.trim() });
 }
 
+async function speak(text: string, voice: string) {
+  const key = Deno.env.get('DEEPGRAM_API_KEY');
+  if (!key) return reply({ error: 'voice-off' }, 503);
+  const res = await fetch(`https://api.deepgram.com/v1/speak?model=${voice}&encoding=mp3`, {
+    method: 'POST',
+    headers: { Authorization: `Token ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
+  });
+  if (res.status === 429) return reply({ error: 'busy' }, 429);
+  if (!res.ok || !res.body) {
+    console.error('Deepgram speak error', res.status, await res.text().catch(() => ''));
+    return reply({ error: 'upstream' }, 502);
+  }
+  return new Response(res.body, { headers: { ...CORS, 'Content-Type': 'audio/mpeg' } });
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return reply({ error: 'POST only' }, 405);
@@ -259,11 +289,13 @@ Deno.serve(async (req) => {
           `Create a realistic buyer for a sales practice round. ${who(r.profile)}
 Scenario: ${r.drill.scenario}${notes}
 Make the buyer fit what the seller sells and who they sell to, in Australia. Invent plausible numbers in the right currency and scale for this kind of sale.
-layer is where the real concern sits: "circumstances", "other people" or "self". deadline is any real time pressure, or "none". company is a company name or "household". tactic is one negotiation habit they use.`,
+layer is where the real concern sits: "circumstances", "other people" or "self". deadline is any real time pressure, or "none". company is a company name or "household". tactic is one negotiation habit they use. voice is the speaking voice that suits this buyer: "feminine" or "masculine".`,
           'low',
         );
         return reply(card);
       }
+      case 'speak':
+        return await speak(r.text, r.voice);
       case 'turn':
         return reply(await buyerTurn(r));
       case 'verdict': {

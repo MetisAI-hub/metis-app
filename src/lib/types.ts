@@ -12,6 +12,8 @@ export type BuyerCard = {
   deadline: string;
   decision_group: string;
   tactic: string;
+  /** Which kind of voice reads this buyer's lines (set by the coach). */
+  voice?: 'feminine' | 'masculine';
 };
 
 export type Line = { who: 'buyer' | 'seller'; text: string };

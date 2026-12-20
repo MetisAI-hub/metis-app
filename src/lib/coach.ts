@@ -19,7 +19,7 @@ export const live = process.env.EXPO_PUBLIC_DEMO !== '1' && Boolean(URL_ && KEY)
 
 // Hearing the rep needs Deepgram behind the coach. Off until it is set up; the
 // rep types (or uses the keyboard's own mic) meanwhile.
-export const canHear = live && process.env.EXPO_PUBLIC_VOICE === '1';
+export const canHear = live && process.env.EXPO_PUBLIC_VOICE !== '0';
 
 export class CoachError extends Error {
   constructor(public kind: 'refused' | 'busy' | 'offline' | 'server' | 'voiceoff') {
@@ -113,10 +113,24 @@ export async function hear(uri: string): Promise<string> {
   } catch {
     throw new CoachError('offline');
   }
-  if (res.status === 503) throw new CoachError('voiceoff');
+  // 503: no Deepgram key yet. 400: a coach deployed before voice existed.
+  if (res.status === 503 || res.status === 400) throw new CoachError('voiceoff');
   if (res.status === 429) throw new CoachError('busy');
   if (!res.ok) throw new CoachError('server');
   return ((await res.json()) as { text: string }).text;
+}
+
+/** Natural buyer voice (Deepgram Aura-2). Resolves to MP3 bytes, or null if the coach has no voice yet. */
+export async function voiceAudio(text: string, voice: string): Promise<ArrayBuffer | null> {
+  if (!live) return null;
+  const res = await fetch(`${URL_}/functions/v1/${FUNCTION}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', apikey: KEY },
+    body: JSON.stringify({ action: 'speak', text, voice }),
+  });
+  if (res.status === 503 || res.status === 400) return null;
+  if (!res.ok) throw new CoachError('server');
+  return res.arrayBuffer();
 }
 
 export const errorText = (e: unknown) =>

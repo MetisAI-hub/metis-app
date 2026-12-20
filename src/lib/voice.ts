@@ -2,12 +2,18 @@
 // works in Expo Go) and the rep holds a button to talk back (recorded here,
 // turned into text by the coach).
 import {
+  createAudioPlayer,
   RecordingPresets,
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
   useAudioRecorder,
 } from 'expo-audio';
+import { File, Paths } from 'expo-file-system';
 import * as Speech from 'expo-speech';
+import { Platform } from 'react-native';
+
+import { voiceAudio } from '@/lib/coach';
+import type { BuyerCard } from '@/lib/types';
 import { useCallback, useRef, useState } from 'react';
 
 // Pick the most natural voice the phone has: Apple's premium and enhanced
@@ -34,18 +40,91 @@ function bestVoice() {
   return picked;
 }
 
-/** Read a buyer line aloud. Calls onDone when finished or stopped. */
-export function say(text: string, onDone?: () => void) {
-  Speech.stop();
-  const clean = text.replace(/\[END\]/gi, '').replace(/\*[^*]+\*/g, '').trim();
-  if (!clean) return onDone?.();
-  // Play through the loudspeaker even when the silent switch is on.
-  Promise.all([setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => {}), bestVoice()]).then(
-    ([, voice]) => Speech.speak(clean, { voice, language: voice ? undefined : 'en-AU', rate: 1.0, onDone, onStopped: onDone, onError: onDone }),
+// Natural voices (Deepgram Aura-2), Australian first. Each buyer keeps one voice.
+const POOL = {
+  feminine: ['aura-2-theia-en', 'aura-2-pandora-en', 'aura-2-thalia-en', 'aura-2-helena-en'],
+  masculine: ['aura-2-hyperion-en', 'aura-2-draco-en', 'aura-2-orion-en', 'aura-2-arcas-en'],
+};
+export function voiceFor(buyer: BuyerCard) {
+  const pool = POOL[buyer.voice ?? 'feminine'];
+  let h = 0;
+  for (const c of buyer.name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  // Half the buyers get the Australian voice, the rest spread over the others.
+  return h % 2 === 0 ? pool[0] : pool[1 + (h % 3)];
+}
+
+let natural = true; // flips off for the session if the coach has no voice yet
+let player: ReturnType<typeof createAudioPlayer> | null = null;
+let n = 0;
+let token = 0;
+
+function stopPlayer() {
+  token++;
+  if (player) {
+    try {
+      player.pause();
+      player.remove();
+    } catch {}
+    player = null;
+  }
+}
+
+function robot(clean: string, onDone?: () => void) {
+  bestVoice().then((voice) =>
+    Speech.speak(clean, { voice, language: voice ? undefined : 'en-AU', rate: 1.0, onDone, onStopped: onDone, onError: onDone }),
   );
 }
 
+/** Read a buyer line aloud. Calls onDone when finished or stopped. */
+export function say(text: string, onDone?: () => void, buyer?: BuyerCard) {
+  hush();
+  const clean = text.replace(/\[END\]/gi, '').replace(/\*[^*]+\*/g, '').trim();
+  if (!clean) return onDone?.();
+  const mine = token;
+  // Play through the loudspeaker even when the silent switch is on.
+  setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true })
+    .catch(() => {})
+    .then(async () => {
+      if (!natural || !buyer) return robot(clean, onDone);
+      try {
+        const mp3 = await voiceAudio(clean, voiceFor(buyer));
+        if (mine !== token) return onDone?.(); // cut off while loading
+        if (!mp3) {
+          natural = false;
+          return robot(clean, onDone);
+        }
+        let uri: string;
+        if (Platform.OS === 'web') uri = URL.createObjectURL(new Blob([mp3], { type: 'audio/mpeg' }));
+        else {
+          const f = new File(Paths.cache, `buyer-${n++ % 4}.mp3`);
+          if (f.exists) f.delete();
+          f.create();
+          f.writeSync(new Uint8Array(mp3));
+          uri = f.uri;
+        }
+        const p = createAudioPlayer(uri);
+        player = p;
+        let finished = false;
+        const finish = () => {
+          if (finished) return;
+          finished = true;
+          onDone?.();
+        };
+        p.addListener('playbackStatusUpdate', (st) => {
+          if (st.didJustFinish) {
+            finish();
+            if (player === p) stopPlayer();
+          }
+        });
+        p.play();
+      } catch {
+        robot(clean, onDone);
+      }
+    });
+}
+
 export const hush = () => {
+  stopPlayer();
   Speech.stop();
 };
 
@@ -61,7 +140,7 @@ export function useMic() {
       try {
         const perm = await requestRecordingPermissionsAsync();
         if (!perm.granted) return 'denied' as const;
-        Speech.stop();
+        hush();
         await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
         await recorder.prepareToRecordAsync();
         recorder.record();

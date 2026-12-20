@@ -55,10 +55,14 @@ export default function Ring() {
         const toVerdict = () => r.ended && setTimeout(() => router.replace('/verdict'), 900);
         if (voiceRef.current) {
           setTalking(true);
-          speak(r.text, () => {
-            setTalking(false);
-            toVerdict();
-          });
+          speak(
+            r.text,
+            () => {
+              setTalking(false);
+              toVerdict();
+            },
+            round.buyer,
+          );
         } else if (r.ended) setTimeout(() => router.replace('/verdict'), 2200);
       } catch (e) {
         setErr(errorText(e));
