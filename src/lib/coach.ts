@@ -1,17 +1,21 @@
-// The app's line to the coach. With Supabase configured (EXPO_PUBLIC_SUPABASE_URL
-// and EXPO_PUBLIC_SUPABASE_ANON_KEY), every call goes to the "coach" Edge
-// Function, which talks to Claude. Without them the app runs on a scripted demo
-// buyer so the whole flow can be tapped through before any account exists.
+// The app's line to the coach. Every call goes to the "coach" Supabase Edge
+// Function, which talks to Claude. Set EXPO_PUBLIC_DEMO=1 to use the scripted
+// demo buyer instead (no network, no cost).
 import { DRILLS, type Drill } from '@/content/drills';
 import { stageByKey } from '@/content/playbook';
 import * as demo from '@/lib/demo';
 import type { Profile } from '@/lib/store';
 import type { BuyerCard, Line, RedoResult, Verdict } from '@/lib/types';
 
-const URL_ = process.env.EXPO_PUBLIC_SUPABASE_URL;
-const KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+// Public values: the project URL and the publishable key are meant to ship
+// inside the app. The secret key and the Claude key never leave Supabase.
+const URL_ = process.env.EXPO_PUBLIC_SUPABASE_URL ?? 'https://fvupwucjbtljsvpsrufu.supabase.co';
+const KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? 'sb_publishable_bIL0YAMdWraAc0uiyHMofA_pTo5e_ds';
 
-export const live = Boolean(URL_ && KEY);
+// Supabase gave the deployed coach the slug "super-action"; the code is supabase/functions/coach.
+const FUNCTION = process.env.EXPO_PUBLIC_COACH_FUNCTION ?? 'super-action';
+
+export const live = process.env.EXPO_PUBLIC_DEMO !== '1' && Boolean(URL_ && KEY);
 
 export class CoachError extends Error {
   constructor(public kind: 'refused' | 'busy' | 'offline' | 'server') {
@@ -22,9 +26,10 @@ export class CoachError extends Error {
 async function call<T>(body: object): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`${URL_}/functions/v1/coach`, {
+    res = await fetch(`${URL_}/functions/v1/${FUNCTION}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${KEY}`, apikey: KEY! },
+      // Publishable keys are not JWTs, so they go in the apikey header only.
+      headers: { 'Content-Type': 'application/json', apikey: KEY },
       body: JSON.stringify(body),
     });
   } catch {

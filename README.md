@@ -16,7 +16,7 @@ Live (in-call cues) and Review (real call review) come after launch.
 | Playbook content | `src/content/` | Stages, principles, mindset, never-list, drills |
 | Coach server | `supabase/functions/coach/` | Supabase Edge Function. The only code that talks to Claude (Sonnet 5.5). Holds the API key; the app never does. |
 
-Until Supabase is set up, the app runs on a **scripted demo buyer** (`src/lib/demo.ts`) so every screen can be tapped through. It is not the real coach.
+The app points at the Metis Supabase project (Singapore). The coach is deployed there under the slug `super-action` (code: `supabase/functions/coach`). Set `EXPO_PUBLIC_DEMO=1` to use the **scripted demo buyer** (`src/lib/demo.ts`) instead; it is not the real coach.
 
 ## Run it
 
@@ -37,7 +37,7 @@ Scan the QR code with the Expo Go app on your phone, or press `w` for a browser 
    npx supabase secrets set ANTHROPIC_API_KEY=<your key>
    npx supabase functions deploy coach
    ```
-3. Copy `.env.example` to `.env`, fill in the project URL and anon key, restart `npx expo start`.
+3. In the dashboard, open the `coach` function's settings and turn **off** "Enforce JWT verification" (the app sends the publishable key, which is not a JWT).
 
 Set a monthly spend cap and a 50% alert in the Claude Console before real users arrive.
 
