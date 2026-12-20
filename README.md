@@ -66,3 +66,14 @@ by default (change with the Supabase secrets `METIS_DAILY_ROUNDS` and
 One-time setup: run `supabase/setup.sql` in the Supabase SQL Editor, add
 `{{ .Token }}` to the Magic Link email template so the email carries a code,
 and redeploy the coach. Demo builds (`EXPO_PUBLIC_DEMO=1`) skip sign-in.
+
+## Tester accounts
+
+A tester account has every title fight open and can set its own rank on the Ranks page. Turn it on in the Supabase SQL editor (put in the tester's email):
+
+```sql
+update public.profiles set state = state || '{"tester": true}'::jsonb
+where id = (select id from auth.users where email = 'you@example.com');
+```
+
+Close the app before you run it, then open it again. Use `'{"tester": false}'` to turn it off.

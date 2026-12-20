@@ -72,5 +72,5 @@ export function titleStatus(s: AppState, now = Date.now()): TitleStatus {
   const form = formNow(s, now).value ?? 0;
   const lost = s.lastTitle && !s.lastTitle.won && s.lastTitle.rank === rank + 1 ? s.lastTitle.at + TITLE_COOLDOWN : 0;
   const waitUntil = lost > now ? lost : null;
-  return { top: false, rank, next: rank + 1, req, rounds, form, ready: rounds >= req.rounds && form >= req.form && !waitUntil, waitUntil };
+  return { top: false, rank, next: rank + 1, req, rounds, form, ready: !!s.tester || (rounds >= req.rounds && form >= req.form && !waitUntil), waitUntil };
 }

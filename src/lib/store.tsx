@@ -32,6 +32,9 @@ export type AppState = {
   rounds?: number;
   /** The last title fight. */
   lastTitle?: { at: number; rank: number; score: number; won: boolean };
+  /** Tester account: every title fight is open and the rank can be set by hand.
+   *  Only switched on from the Supabase SQL editor, never from inside the app. */
+  tester?: boolean;
 };
 
 const EMPTY: AppState = { profile: null, scores: {}, history: [], plan: '', next: null, redos: [] };

@@ -5,14 +5,14 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { MiniDial, StatusRow } from '@/components/meter';
 import { Screen } from '@/components/screen';
-import { Body, Button, Head, Label } from '@/components/ui';
+import { Body, Button, Head, Label, Segmented } from '@/components/ui';
 import { DIFFICULTIES } from '@/content/drills';
 import { formNow, RANKS, TITLE, titleStatus } from '@/lib/rank';
 import { useStore } from '@/lib/store';
 import { color, font, radius, space } from '@/theme';
 
 export default function Ranks() {
-  const { state } = useStore();
+  const { state, update } = useStore();
   const ts = titleStatus(state);
   const fn = formNow(state);
 
@@ -45,6 +45,23 @@ export default function Ranks() {
           </Body>
         </View>
       </View>
+
+      {state.tester ? (
+        <View style={s.tester}>
+          <Label hot>TESTER ACCOUNT</Label>
+          <Body dim style={{ marginTop: space.xs, fontSize: 14 }}>
+            Every title fight is open for you. Set your rank to see any rung of the ladder.
+          </Body>
+          <View style={{ marginTop: space.md }}>
+            <Segmented
+              items={RANKS.map((r, i) => ({ id: i, name: r.name }))}
+              value={ts.rank}
+              onChange={(i) => update((x) => ({ ...x, rank: i, lastTitle: undefined }))}
+              columns={3}
+            />
+          </View>
+        </View>
+      ) : null}
 
       <Label style={{ marginTop: space.xl }}>THE LADDER</Label>
       {RANKS.map((r, i) => {
@@ -95,6 +112,7 @@ const s = StyleSheet.create({
     borderRadius: radius.md,
     padding: space.lg,
   },
+  tester: { marginTop: space.xl, borderWidth: 1, borderColor: color.blaze, borderRadius: radius.md, padding: space.lg },
   rank: { marginTop: space.sm, borderWidth: 1, borderColor: color.line, borderRadius: radius.md, padding: space.lg },
   rankMine: { borderColor: color.blaze, backgroundColor: color.panel },
   rankHead: { flexDirection: 'row', alignItems: 'center', gap: space.md },
