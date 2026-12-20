@@ -115,7 +115,7 @@ export function todaysDrill(s: AppState): { drill: Drill; why: string } {
   const w = weakest(s);
   if (w) {
     const st = stageByKey(w.key);
-    return { drill: drillFor(w.key), why: `${st.greek} (${st.name}) is your lowest stage at ${w.v}.` };
+    return { drill: drillFor(w.key), why: `${st.name} is your lowest stage at ${w.v}.` };
   }
   if (s.profile?.lose) {
     const st = stageByKey(s.profile.lose);

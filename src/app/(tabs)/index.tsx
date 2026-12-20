@@ -31,9 +31,13 @@ export default function Home() {
         </Pressable>
       </View>
 
-      <Head size="xl" style={{ marginTop: space.md }}>
-        {form == null ? 'Day one.' : form < 50 ? 'Building.' : form < 75 || rounds < 5 ? 'Sharp.\nNot done.' : 'Dangerous.'}
-      </Head>
+      {(form == null ? ['Day one.'] : form < 50 ? ['Building.'] : form < 75 || rounds < 5 ? ['Sharp.', 'Not done.'] : ['Dangerous.']).map(
+        (line, i) => (
+          <Head key={line} size="xl" style={{ marginTop: i ? -20 : space.md }}>
+            {line}
+          </Head>
+        ),
+      )}
       <Body dim>{[state.profile?.sell, state.profile?.who].filter(Boolean).join('. ')}</Body>
 
       <FormDial
@@ -71,7 +75,7 @@ export default function Home() {
             </Head>
             <View style={{ flex: 1 }}>
               <Body strong>
-                {st.greek} <Body dim>/ {st.name}</Body>
+                {st.name}
               </Body>
               {v == null ? <Body dim style={{ fontSize: 13 }}>Not scored yet</Body> : <Ticks n={v} target={target} />}
             </View>

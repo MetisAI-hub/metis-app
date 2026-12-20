@@ -160,11 +160,14 @@ export function Led({ on }: { on?: boolean }) {
 
 const s = StyleSheet.create({
   head: { fontFamily: font.head, color: color.bone, textTransform: 'uppercase', includeFontPadding: false },
-  head_hero: { fontSize: 92, lineHeight: 92 },
-  head_xl: { fontSize: 64, lineHeight: 66 },
-  head_lg: { fontSize: 44, lineHeight: 46 },
-  head_md: { fontSize: 30, lineHeight: 33 },
-  head_sm: { fontSize: 22, lineHeight: 25 },
+  // Anton is a tall font (its natural line is 1.5x its size). A lineHeight
+  // tighter than that clips the tops of the letters on iPhone, so headlines
+  // keep their natural line and use negative margins to sit tight instead.
+  head_hero: { fontSize: 72, marginVertical: -10 },
+  head_xl: { fontSize: 54, marginVertical: -8 },
+  head_lg: { fontSize: 40, marginVertical: -6 },
+  head_md: { fontSize: 28, marginVertical: -4 },
+  head_sm: { fontSize: 21, marginVertical: -3 },
   label: { fontFamily: font.mono, fontSize: 12, letterSpacing: 0.6, color: color.dim, textTransform: 'uppercase' },
   body: { fontFamily: font.body, fontSize: 16, lineHeight: 23, color: color.bone },
   bodyBig: { fontSize: 19, lineHeight: 27 },
