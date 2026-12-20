@@ -77,3 +77,14 @@ where id = (select id from auth.users where email = 'you@example.com');
 ```
 
 Close the app before you run it, then open it again. Use `'{"tester": false}'` to turn it off.
+
+## TestFlight build (iPhone)
+
+Needs: an Apple Developer account (US$99 a year) and the Expo account you use in Expo Go.
+
+```
+npx eas-cli@latest login
+npx eas-cli@latest build -p ios --profile production --auto-submit
+```
+
+Answer yes when it offers to sign in to Apple and make the certificates. The build runs on Expo's servers (about 15 to 30 minutes) and then uploads to App Store Connect, where it appears under TestFlight. Bundle id: `com.metissales.app`.
