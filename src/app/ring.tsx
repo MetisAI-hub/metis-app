@@ -17,7 +17,7 @@ import { buyerTurn, canHear, CoachError, errorText, hear } from '@/lib/coach';
 import { useRound } from '@/lib/round';
 import { useStore } from '@/lib/store';
 import type { Line } from '@/lib/types';
-import { hush, say as speak, useMic } from '@/lib/voice';
+import { hush, say as speak, useMic, voiceMode } from '@/lib/voice';
 import { color, font, radius, space } from '@/theme';
 
 export default function Ring() {
@@ -306,7 +306,7 @@ export default function Ring() {
             </Pressable>
           </View>
           <Pressable onPress={toggleVoice} hitSlop={10} accessibilityRole="button" style={{ alignSelf: 'center', marginTop: space.sm }}>
-            <Label hot={voiceOn}>{voiceOn ? 'BUYER VOICE ON' : 'BUYER VOICE OFF'}</Label>
+            <Label hot={voiceOn}>{voiceOn ? `BUYER VOICE ON / ${voiceMode === 'natural' ? 'NATURAL' : 'PHONE'}` : 'BUYER VOICE OFF'}</Label>
           </Pressable>
         </View>
       </KeyboardAvoidingView>
