@@ -1,17 +1,21 @@
-// Agon setup: pick the drill and the difficulty, then Metis builds a buyer
+// Agon fight card: pick the fight and the intensity, then Metis builds a buyer
 // who is hiding a target, a walk-away, an alternative and a deadline.
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Field } from '@/components/field';
+import { StatusRow } from '@/components/meter';
 import { Screen } from '@/components/screen';
-import { Body, Button, Card, Head, Label, Segmented } from '@/components/ui';
-import { DIFFICULTIES, DRILLS, drillById, type DrillId } from '@/content/drills';
+import { Body, Button, Head, Label } from '@/components/ui';
+import { DIFFICULTIES, DRILLS, drillById, FOES, type DrillId } from '@/content/drills';
+import { stageByKey } from '@/content/playbook';
 import { errorText, live, makeBuyer } from '@/lib/coach';
 import { useRound } from '@/lib/round';
 import { todaysDrill, useStore } from '@/lib/store';
-import { color, space } from '@/theme';
+import { color, font, radius, space } from '@/theme';
+
+const TICKS = 36;
 
 export default function Agon() {
   const { state } = useStore();
@@ -28,8 +32,13 @@ export default function Agon() {
     if (d) setPick(d.id);
   }, [params.drill]);
 
+  const drill = drillById(pick)!;
+  const mine = state.history.filter((h) => h.drill === pick);
+  const best = mine.length ? Math.max(...mine.map((h) => h.score)) : null;
+  const foe = FOES[pick].split(' ');
+  const foeLines = foe.length > 1 ? [foe.slice(0, -1).join(' '), foe.at(-1)!] : foe;
+
   const start = async () => {
-    const drill = drillById(pick)!;
     setBusy(true);
     setErr('');
     try {
@@ -43,33 +52,67 @@ export default function Agon() {
     }
   };
 
+  const rows: [string, string][] = [
+    ['THE DRILL', drill.name],
+    ['SCORED ON', drill.stages.map((k) => stageByKey(k).name).join(', ')],
+    ['YOUR LAST BOUT', mine[0] ? String(mine[0].score) : 'None yet'],
+    ['YOUR RECORD', mine.length ? `${mine.length} round${mine.length === 1 ? '' : 's'}, best ${best}` : 'No rounds yet'],
+  ];
+  const fill = Math.round((diff / 3) * TICKS) - 2;
+
   return (
     <Screen>
-      <Label>METIS AGON / PRACTICE</Label>
-      <Head size="hero" style={{ marginTop: space.sm }}>
-        Agon<Head size="hero" style={{ color: color.blaze }}>.</Head>
-      </Head>
-      <Body style={{ marginTop: space.md }}>
-        The gym, not the fight. Drill one weak moment at a time, or run a full call. No clock: it ends when the
-        conversation does. Every buyer is hiding a walk-away, a target, an alternative and a deadline. Find them.
+      <StatusRow status="AGON / FIGHT CARD" dot={false} />
+
+      <View style={{ marginTop: space.lg }}>
+        <Head size="hero">
+          You <Head size="hero" style={{ color: color.blaze }}>vs</Head>
+        </Head>
+        {foeLines.map((l) => (
+          <Head key={l} size="xl" style={{ marginTop: -14 }}>
+            {l}
+          </Head>
+        ))}
+      </View>
+      <Body dim style={{ marginTop: space.md }}>
+        {drill.pitch}
       </Body>
+
+      <View style={{ marginTop: space.lg }}>
+        {rows.map(([k, v]) => (
+          <View key={k} style={s.row}>
+            <Text style={s.rowK}>{k}</Text>
+            <Text style={s.rowV}>{v}</Text>
+          </View>
+        ))}
+      </View>
 
       {!live ? (
-        <Card>
+        <View style={s.demo}>
           <Label hot>DEMO BUYER</Label>
           <Body dim style={{ marginTop: space.xs }}>
-            The real coach is not connected yet, so a scripted buyer stands in. Fine for trying the screens, not for training.
+            The real coach is not connected, so a scripted buyer stands in.
           </Body>
-        </Card>
+        </View>
       ) : null}
 
-      <Body strong style={{ marginTop: space.xl, marginBottom: space.sm }}>
-        Drill
-      </Body>
-      <View style={{ gap: 6 }}>
-        {DRILLS.map((d) => (
-          <Button key={d.id} kind="key" title={d.name} sub={d.pitch} selected={pick === d.id} onPress={() => setPick(d.id)} />
-        ))}
+      <Label style={{ marginTop: space.xl }}>THE FIGHT</Label>
+      <View style={s.chips}>
+        {DRILLS.map((d) => {
+          const on = d.id === pick;
+          return (
+            <Pressable
+              key={d.id}
+              onPress={() => setPick(d.id)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: on }}
+              style={({ pressed }) => [s.chip, on && s.chipOn, pressed && { opacity: 0.75 }]}>
+              <Text style={[s.chipText, on && { color: color.bg }]} numberOfLines={2}>
+                {d.name}
+              </Text>
+            </Pressable>
+          );
+        })}
       </View>
 
       {pick === 'rehearse' ? (
@@ -82,14 +125,73 @@ export default function Agon() {
         />
       ) : null}
 
-      <Body strong style={{ marginTop: space.xl, marginBottom: space.sm }}>
-        Difficulty
+      <View style={[s.between, { marginTop: space.xl }]}>
+        <Label>INTENSITY</Label>
+        <Label style={{ color: color.bone, fontFamily: font.monoBold }}>{DIFFICULTIES[diff - 1].name.toUpperCase()}</Label>
+      </View>
+      <View style={s.intensity}>
+        <View style={s.ticks} pointerEvents="none">
+          {Array.from({ length: TICKS }, (_, i) => (
+            <View key={i} style={[s.tick, i < fill && { backgroundColor: color.bone }, i === fill && s.marker]} />
+          ))}
+        </View>
+        <View style={StyleSheet.absoluteFill}>
+          <View style={{ flex: 1, flexDirection: 'row' }}>
+            {DIFFICULTIES.map((d) => (
+              <Pressable
+                key={d.id}
+                onPress={() => setDiff(d.id as 1 | 2 | 3)}
+                accessibilityRole="button"
+                accessibilityLabel={d.name}
+                style={{ flex: 1 }}
+              />
+            ))}
+          </View>
+        </View>
+      </View>
+      <View style={s.between}>
+        {DIFFICULTIES.map((d) => (
+          <Pressable key={d.id} onPress={() => setDiff(d.id as 1 | 2 | 3)} hitSlop={8}>
+            <Label hot={d.id === diff}>{d.name.toUpperCase()}</Label>
+          </Pressable>
+        ))}
+      </View>
+      <Body dim style={{ marginTop: space.sm, fontSize: 14 }}>
+        {DIFFICULTIES[diff - 1].hint}
       </Body>
-      <Segmented items={DIFFICULTIES} value={diff} onChange={(v) => setDiff(v as 1 | 2 | 3)} />
-      <Label style={{ marginTop: space.sm }}>{DIFFICULTIES[diff - 1].hint}</Label>
 
       <Button title={busy ? 'Building your buyer…' : 'Ring the bell'} disabled={busy} onPress={start} />
       {err ? <Body style={{ color: color.blaze, marginTop: space.sm }}>{err}</Body> : null}
+      <View style={{ height: space.xl }} />
     </Screen>
   );
 }
+
+const s = StyleSheet.create({
+  row: { flexDirection: 'row', justifyContent: 'space-between', gap: space.lg, paddingVertical: 12, borderTopWidth: 1, borderTopColor: color.line },
+  rowK: { fontFamily: font.mono, fontSize: 11, letterSpacing: 2, color: color.dim },
+  rowV: { flex: 1, textAlign: 'right', fontFamily: font.bodyMid, fontSize: 14, color: color.bone },
+  demo: { marginTop: space.lg, borderWidth: 1, borderColor: color.blazeEdge, backgroundColor: color.blazeDeep, borderRadius: radius.md, padding: space.md },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: space.sm },
+  chip: {
+    flexBasis: '48%',
+    flexGrow: 1,
+    minHeight: 48,
+    justifyContent: 'center',
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: color.line,
+    borderBottomWidth: 3,
+    borderBottomColor: '#050505',
+    backgroundColor: color.panel,
+  },
+  chipOn: { backgroundColor: color.bone, borderColor: color.bone, borderBottomColor: '#B8B4AA' },
+  chipText: { fontFamily: font.monoBold, fontSize: 11, letterSpacing: 1, color: color.bone, textTransform: 'uppercase' },
+  between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  intensity: { height: 28, justifyContent: 'center', marginVertical: space.sm },
+  ticks: { flexDirection: 'row', gap: 3, height: 16, alignItems: 'center' },
+  tick: { flex: 1, height: 16, borderRadius: 1, backgroundColor: '#3A3835' },
+  marker: { backgroundColor: color.blaze, height: 26, borderRadius: 2 },
+});
