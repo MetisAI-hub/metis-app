@@ -17,6 +17,10 @@ const FUNCTION = process.env.EXPO_PUBLIC_COACH_FUNCTION ?? 'super-action';
 
 export const live = process.env.EXPO_PUBLIC_DEMO !== '1' && Boolean(URL_ && KEY);
 
+// Hearing the rep needs Deepgram behind the coach. Off until it is set up; the
+// rep types (or uses the keyboard's own mic) meanwhile.
+export const canHear = live && process.env.EXPO_PUBLIC_VOICE === '1';
+
 export class CoachError extends Error {
   constructor(public kind: 'refused' | 'busy' | 'offline' | 'server' | 'voiceoff') {
     super(kind);

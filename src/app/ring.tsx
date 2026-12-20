@@ -7,10 +7,13 @@ import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'rea
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import Svg, { Path, Rect } from 'react-native-svg';
+
 import { Body, Button, Head, Label } from '@/components/ui';
+import { Wave } from '@/components/wave';
 import { DIFFICULTIES } from '@/content/drills';
 import { stageByKey } from '@/content/playbook';
-import { buyerTurn, CoachError, errorText, hear } from '@/lib/coach';
+import { buyerTurn, canHear, CoachError, errorText, hear } from '@/lib/coach';
 import { useRound } from '@/lib/round';
 import { useStore } from '@/lib/store';
 import type { Line } from '@/lib/types';
@@ -28,12 +31,14 @@ export default function Ring() {
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const opened = useRef(false);
   const mic = useMic();
-  const [typing, setTyping] = useState(false);
+  const [typing, setTyping] = useState(!canHear);
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
   const [voiceOn, setVoiceOn] = useState(true);
   const voiceRef = useRef(true);
   voiceRef.current = voiceOn;
   const [talking, setTalking] = useState(false);
   const [hearing, setHearing] = useState(false);
+  const [showLog, setShowLog] = useState(false);
 
   const log = round?.log ?? [];
 
@@ -164,59 +169,104 @@ export default function Ring() {
   };
 
   const clock = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
-  const stages = round.drill.stages.map((k) => stageByKey(k).name).join(', ');
+
+  const lastBuyer = [...log].reverse().find((l) => l.who === 'buyer');
+  const lastYou = [...log].reverse().find((l) => l.who === 'seller');
+  const quote = lastBuyer?.text.replace(/\[END\]/gi, '').trim() ?? '';
+  const qSize = quote.length < 70 ? 40 : quote.length < 140 ? 30 : quote.length < 240 ? 23 : 19;
+  const turns = log.filter((l) => l.who === 'seller').length;
+  const hints = round.drill.stages.flatMap((k) => stageByKey(k).moves);
+  const hint = hints[turns % hints.length];
+  const waveLabel = mic.on ? 'YOUR ANSWER' : talking ? `${firstName.toUpperCase()} IS TALKING` : hearing ? 'HEARING YOU' : busy ? `${firstName.toUpperCase()} IS THINKING` : 'THE LINE IS YOURS';
 
   return (
     <SafeAreaView style={s.page} edges={['top', 'bottom']}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={s.col}>
           <View style={s.top}>
-            <View style={{ flex: 1 }}>
-              <Label>
-                {DIFFICULTIES[round.difficulty - 1].name} / {round.drill.name}
+            <Label style={{ color: color.bone, fontFamily: font.monoBold }}>METIS</Label>
+            <View style={s.status}>
+              <View style={[s.live, over && { backgroundColor: color.tick }]} />
+              <Label style={{ color: color.bone }}>
+                {DIFFICULTIES[round.difficulty - 1].name.toUpperCase()} / {clock}
               </Label>
-              <Head size="sm">
-                {round.buyer.name}, {round.buyer.role}
-              </Head>
             </View>
-            <Text style={s.clock}>{clock}</Text>
           </View>
-          <Label style={{ marginTop: space.sm, lineHeight: 18 }}>
-            Find their target, walk-away, alternative and deadline. Scored: {stages}.
-          </Label>
 
           <ScrollView
             ref={scroll}
             style={{ flex: 1 }}
-            contentContainerStyle={s.log}
-            onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}
+            contentContainerStyle={s.body}
             keyboardShouldPersistTaps="handled">
-            {log.map((m, i) => (
-              <View key={i} style={[s.msg, m.who === 'buyer' ? s.buyer : s.seller]}>
-                <Label style={{ fontSize: 11 }}>{m.who === 'buyer' ? round.buyer.name.split(' ')[0] : 'You'}</Label>
-                <Body>{m.text}</Body>
-              </View>
-            ))}
-            {busy ? (
-              <View style={[s.msg, s.buyer]}>
-                <Body dim>…</Body>
-              </View>
+            <Label>
+              {round.buyer.name.toUpperCase()}, {round.buyer.role.toUpperCase()} {lastBuyer ? 'SAYS' : 'IS PICKING UP'}
+            </Label>
+            {lastBuyer ? (
+              <Text style={[s.quote, { fontSize: qSize }]}>“{quote}”</Text>
+            ) : (
+              <Text style={[s.quote, { fontSize: 40, color: color.dim }]}>Ringing…</Text>
+            )}
+            {lastYou && !mic.on ? (
+              <Body dim style={{ marginTop: space.xs }}>
+                You: {lastYou.text}
+              </Body>
             ) : null}
-            {over ? <Label hot>The buyer has ended the conversation. Scoring…</Label> : null}
+
+            <View style={{ marginTop: space.lg, gap: 6 }}>
+              <View style={s.between}>
+                <Label hot={mic.on} style={mic.on ? { fontFamily: font.monoBold } : undefined}>
+                  {waveLabel}
+                </Label>
+                <Label>{String(turns).padStart(2, '0')} LINES</Label>
+              </View>
+              <Wave active={mic.on || talking} tint={mic.on ? color.blaze : color.bone} />
+            </View>
+
+            {over ? (
+              <Label hot style={{ marginTop: space.md }}>
+                {firstName.toUpperCase()} HAS ENDED THE CALL. SCORING…
+              </Label>
+            ) : null}
             {err ? (
-              <View>
+              <View style={{ marginTop: space.md }}>
                 <Body style={{ color: color.blaze }}>{err}</Body>
-                <Button kind="ghost" title="Try again" onPress={() => buyerSpeaks(log)} />
+                {!busy && !hearing && log.at(-1)?.who === 'seller' ? (
+                  <Button kind="ghost" title="Try again" onPress={() => buyerSpeaks(log)} />
+                ) : null}
               </View>
             ) : null}
+
+            <View style={s.corner}>
+              <View style={s.between}>
+                <Label>FROM YOUR CORNER</Label>
+                <Label style={{ color: color.bone }}>FIND THE HIDDEN CARD</Label>
+              </View>
+              <Body>{hint}</Body>
+              <Label style={{ marginTop: 2, lineHeight: 16 }}>
+                Their target, walk-away, alternative and deadline are hidden. Ask until you have them.
+              </Label>
+            </View>
+
+            <Pressable onPress={() => setShowLog(!showLog)} hitSlop={10} accessibilityRole="button" style={{ marginTop: space.lg }}>
+              <Label>{showLog ? 'HIDE THE CALL' : 'SHOW THE WHOLE CALL'}</Label>
+            </Pressable>
+            {showLog
+              ? log.map((m, i) => (
+                  <View key={i} style={[s.msg, m.who === 'buyer' ? s.buyer : s.seller]}>
+                    <Label style={{ fontSize: 11 }}>{m.who === 'buyer' ? firstName : 'You'}</Label>
+                    <Body>{m.text.replace(/\[END\]/gi, '').trim()}</Body>
+                  </View>
+                ))
+              : null}
           </ScrollView>
 
           {typing ? (
             <View style={s.composer}>
               <TextInput
+                ref={input}
                 value={say}
                 onChangeText={setSay}
-                placeholder="Your move…"
+                placeholder={canHear ? 'Your move…' : 'Type, or tap the mic on your keyboard'}
                 placeholderTextColor={color.dim}
                 multiline
                 editable={!over}
@@ -228,53 +278,74 @@ export default function Ring() {
               <Button kind="key" title="SEND" disabled={busy || over || !say.trim()} onPress={send} style={s.send} />
             </View>
           ) : (
+            <Text style={s.micHint}>{micLabel}</Text>
+          )}
+          <View style={s.controls}>
             <Pressable
-              onPressIn={talkStart}
-              onPressOut={talkEnd}
+              onPress={() => (canHear ? setTyping(!typing) : setShowLog(!showLog))}
+              accessibilityRole="button"
+              style={({ pressed }) => [s.side, pressed && { opacity: 0.7 }]}>
+              <Text style={s.sideText}>{canHear ? (typing ? 'TALK' : 'TYPE') : showLog ? 'HIDE CALL' : 'SHOW CALL'}</Text>
+            </Pressable>
+            <Pressable
+              onPressIn={typing ? undefined : talkStart}
+              onPressOut={typing ? undefined : talkEnd}
+              onPress={typing ? () => (canHear ? setTyping(false) : input.current?.focus()) : undefined}
               disabled={micOff}
               accessibilityRole="button"
               accessibilityLabel="Hold to talk"
               style={[s.mic, mic.on && s.micOn, micOff && { opacity: 0.45 }]}>
-              <View style={[s.dot, mic.on && s.dotOn]} />
-              <Text style={[s.micText, mic.on && { color: color.bg }]}>{micLabel}</Text>
+              <MicIcon on={mic.on} />
             </Pressable>
-          )}
-          <View style={s.opts}>
-            <Pressable onPress={() => setTyping(!typing)} hitSlop={10} accessibilityRole="button">
-              <Label>{typing ? 'TALK INSTEAD' : 'TYPE INSTEAD'}</Label>
-            </Pressable>
-            <Pressable onPress={toggleVoice} hitSlop={10} accessibilityRole="button">
-              <Label hot={voiceOn}>{voiceOn ? 'BUYER VOICE ON' : 'BUYER VOICE OFF'}</Label>
+            <Pressable onPress={end} disabled={over} accessibilityRole="button" style={({ pressed }) => [s.side, pressed && { opacity: 0.7 }, over && { opacity: 0.4 }]}>
+              <Text style={s.sideText}>END ROUND</Text>
             </Pressable>
           </View>
-          <Button kind="ghost" title="End and score" disabled={over} onPress={end} />
+          <Pressable onPress={toggleVoice} hitSlop={10} accessibilityRole="button" style={{ alignSelf: 'center', marginTop: space.sm }}>
+            <Label hot={voiceOn}>{voiceOn ? 'BUYER VOICE ON' : 'BUYER VOICE OFF'}</Label>
+          </Pressable>
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
+function MicIcon({ on }: { on: boolean }) {
+  const c = on ? color.bone : color.bg;
+  return (
+    <Svg width={30} height={30} viewBox="0 0 24 24" fill="none">
+      <Rect x={9} y={3} width={6} height={11} rx={3} fill={c} />
+      <Path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" stroke={c} strokeWidth={2} strokeLinecap="round" />
+    </Svg>
+  );
+}
+
 const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.bg },
-  col: { flex: 1, width: '100%', maxWidth: 520, alignSelf: 'center', padding: space.lg, paddingBottom: space.sm },
-  top: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: color.line,
-    paddingBottom: space.md,
+  col: { flex: 1, width: '100%', maxWidth: 520, alignSelf: 'center', paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.sm },
+  top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 32 },
+  status: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  live: { width: 8, height: 8, borderRadius: 4, backgroundColor: color.blaze },
+  body: { paddingTop: space.lg, paddingBottom: space.lg },
+  between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  quote: { fontFamily: font.head, color: color.bone, textTransform: 'uppercase', marginTop: space.sm, includeFontPadding: false },
+  corner: {
+    marginTop: space.lg,
+    backgroundColor: color.panel,
+    borderWidth: 1,
+    borderColor: color.line,
+    borderRadius: radius.md,
+    padding: space.lg,
+    gap: 8,
   },
-  clock: { fontFamily: font.head, fontSize: 40, color: color.bone },
-  log: { paddingVertical: space.md, gap: space.sm },
-  msg: { maxWidth: '88%', padding: space.md, borderRadius: radius.md, borderWidth: 1, gap: 2 },
+  msg: { maxWidth: '88%', padding: space.md, borderRadius: radius.md, borderWidth: 1, gap: 2, marginTop: space.sm },
   buyer: { alignSelf: 'flex-start', backgroundColor: color.panel, borderColor: color.line },
   seller: { alignSelf: 'flex-end', backgroundColor: color.blazeDeep, borderColor: color.blazeEdge },
-  composer: { flexDirection: 'row', gap: 6, alignItems: 'stretch' },
+  composer: { flexDirection: 'row', gap: 6, alignItems: 'stretch', marginBottom: space.sm },
   input: {
     flex: 1,
     minHeight: 52,
-    maxHeight: 140,
+    maxHeight: 120,
     fontFamily: font.body,
     fontSize: 16,
     color: color.bone,
@@ -284,22 +355,39 @@ const s = StyleSheet.create({
     borderRadius: radius.sm,
     padding: space.md,
   },
-  send: { justifyContent: 'center', minWidth: 76 },
-  mic: {
-    minHeight: 76,
+  send: { justifyContent: 'center', minWidth: 76, marginTop: 0 },
+  micHint: {
+    fontFamily: font.monoBold,
+    fontSize: 12,
+    letterSpacing: 1.5,
+    color: color.bone,
+    textTransform: 'uppercase',
+    textAlign: 'center',
+    marginBottom: space.md,
+  },
+  controls: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  side: {
+    flex: 1,
+    height: 52,
     borderRadius: radius.md,
-    borderWidth: 2,
-    borderColor: color.blaze,
-    backgroundColor: color.blazeDeep,
-    flexDirection: 'row',
+    borderWidth: 1,
+    borderColor: color.line,
+    backgroundColor: color.panel,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: space.sm,
-    paddingHorizontal: space.md,
+    borderBottomWidth: 3,
+    borderBottomColor: '#050505',
   },
-  micOn: { backgroundColor: color.blaze },
-  dot: { width: 14, height: 14, borderRadius: 7, backgroundColor: color.blaze },
-  dotOn: { backgroundColor: color.bg },
-  micText: { fontFamily: font.monoBold, fontSize: 15, color: color.bone, textTransform: 'uppercase', letterSpacing: 1 },
-  opts: { flexDirection: 'row', justifyContent: 'space-between', marginTop: space.md },
+  sideText: { fontFamily: font.monoBold, fontSize: 11, letterSpacing: 1, color: color.bone },
+  mic: {
+    width: 92,
+    height: 92,
+    borderRadius: 46,
+    backgroundColor: color.blaze,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 8,
+    borderColor: 'rgba(255,106,0,0.18)',
+  },
+  micOn: { backgroundColor: '#D94F00', transform: [{ scale: 1.08 }] },
 });
