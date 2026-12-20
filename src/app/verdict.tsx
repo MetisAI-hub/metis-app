@@ -13,6 +13,8 @@ import { DIFFICULTIES, drillById, type DrillId } from '@/content/drills';
 import { stageByKey, type StageKey } from '@/content/playbook';
 import { errorText, judgeRedo, scoreRound } from '@/lib/coach';
 import { useRound } from '@/lib/round';
+import { CAMP_BAR, campAfterRound, campByKey } from '@/lib/camp';
+import { ladderChanged } from '@/lib/ladder';
 import { RANKS, TITLE } from '@/lib/rank';
 import { track } from '@/lib/observe';
 import { blend, useStore } from '@/lib/store';
@@ -47,6 +49,8 @@ export default function VerdictScreen() {
       setRound((r) => (r ? { ...r, verdict: res } : r));
       const next = drillById(res.next_drill)?.id ?? round.drill.id;
       track('round_finished', { drill: round.drill.id, score: clamp(res.score), minutes: Math.round((Date.now() - round.startedAt) / 6e4) });
+      if (round.camp) track('camp_fight', { camp: round.camp, score: clamp(res.score), won: clamp(res.score) >= CAMP_BAR });
+      if (res.ladder) ladderChanged();
       if (round.title != null) track('title_fight', { rank: round.title, score: clamp(res.score), won: clamp(res.score) >= TITLE[round.title - 1].bar });
       update((s) => {
         const scores = { ...s.scores };
@@ -64,6 +68,7 @@ export default function VerdictScreen() {
           ...(t != null
             ? { rank: won ? Math.max(s.rank ?? 0, t) : s.rank, lastTitle: { at: Date.now(), rank: t, score: clamp(res.score), won } }
             : {}),
+          camps: campAfterRound(s, round.drill.id, clamp(res.score), round.camp),
           plan: res.plan || s.plan,
           next: { id: next as DrillId, why: res.next_why || 'Set by your last round.' },
           history: [
@@ -100,6 +105,7 @@ export default function VerdictScreen() {
     try {
       const r = await judgeRedo(state.profile!, round.buyer, v.redo.buyer_line, attempt.trim());
       setRedo(r);
+      if (r.ladder) ladderChanged();
       update((s) => ({ ...s, redos: [...s.redos, Date.now()].slice(-60) }));
     } catch (e) {
       setRedo({ verdict: 'Missed', why: errorText(e), model: '' });
@@ -167,9 +173,37 @@ export default function VerdictScreen() {
           })}
         </View>
       </View>
-      <View style={{ flexDirection: 'row', marginTop: space.sm }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.sm }}>
         <Tag>{`${v.process} · ${v.outcome}`.toUpperCase()}</Tag>
+        {v.ladder ? <Tag>{`+${v.ladder} LADDER POINTS`}</Tag> : null}
       </View>
+
+      {round.camp ? (
+        clamp(v.score) >= CAMP_BAR ? (
+          <View style={[s.title, { borderColor: color.blaze }]}>
+            <Label hot>CAMP FIGHT / WON</Label>
+            <Head size="md" style={{ marginTop: space.sm }}>
+              Camp won
+            </Head>
+            <Head size="xl" style={{ color: color.blaze, marginTop: -6 }}>
+              {campByKey(round.camp)?.theme.name ?? 'The camp'}
+            </Head>
+            <Body dim style={{ marginTop: space.xs }}>
+              It goes on your record for good. A new camp opens on the 1st.
+            </Body>
+          </View>
+        ) : (
+          <View style={s.title}>
+            <Label>CAMP FIGHT / NOT THIS TIME</Label>
+            <Body big strong style={{ marginTop: space.sm }}>
+              {`The camp needs ${CAMP_BAR}. You scored ${clamp(v.score)}.`}
+            </Body>
+            <Body dim style={{ marginTop: space.xs }}>
+              Work the fixes below. You can fight for it again tomorrow, until the month ends.
+            </Body>
+          </View>
+        )
+      ) : null}
 
       {round.title != null ? (
         clamp(v.score) >= TITLE[round.title - 1].bar ? (
@@ -261,6 +295,7 @@ export default function VerdictScreen() {
                 {redo.verdict}
               </Head>
               <Body>{redo.why}</Body>
+              {redo.ladder ? <Label style={{ marginTop: space.xs }}>{`+${redo.ladder} LADDER POINTS`}</Label> : null}
               {redo.model ? (
                 <>
                   <Label style={{ marginTop: space.md }}>METIS WOULD SAY</Label>

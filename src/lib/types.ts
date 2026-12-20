@@ -33,6 +33,8 @@ export type Verdict = {
   plan: string;
   next_drill: string;
   next_why: string;
+  /** Ladder points this round earned (set by the coach). */
+  ladder?: number;
 };
 
-export type RedoResult = { verdict: 'Landed' | 'Closer' | 'Missed'; why: string; model: string };
+export type RedoResult = { verdict: 'Landed' | 'Closer' | 'Missed'; why: string; model: string; ladder?: number };

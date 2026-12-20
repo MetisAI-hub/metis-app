@@ -8,6 +8,8 @@ import { Screen } from '@/components/screen';
 import { Body, Button, Head, Label } from '@/components/ui';
 import { drillById, FOES } from '@/content/drills';
 import { PRINCIPLES, STAGES, stageByKey } from '@/content/playbook';
+import { CAMP_ROUNDS, campStatus } from '@/lib/camp';
+import { useBoard } from '@/lib/ladder';
 import { formNow, RANKS, titleStatus } from '@/lib/rank';
 import { stageScore, todaysDrill, useStore, weakest, type AppState } from '@/lib/store';
 import { color, font, radius, space } from '@/theme';
@@ -45,6 +47,8 @@ export default function Home() {
   const form = fn.value;
   const ts = titleStatus(state);
   const rank = RANKS[ts.rank];
+  const cs = campStatus(state);
+  const { board } = useBoard('week', ts.rank);
   const w = weakest(state);
   const today = todaysDrill(state);
   const { lines, sub } = story(state, form);
@@ -138,7 +142,7 @@ export default function Home() {
         </View>
         <Text style={s.rankName}>{rank.name}</Text>
         {ts.top ? (
-          <Body dim>Top of the ladder. Keep your Form up to defend it.</Body>
+          <Body dim>Top rank. Keep your Form up to defend it.</Body>
         ) : (
           <>
             <Body dim>{`Next: ${RANKS[ts.next].name}. Win a title fight to get it.`}</Body>
@@ -157,6 +161,41 @@ export default function Home() {
           {`Title fight lost. The belt is back on offer in ${Math.max(1, Math.ceil((ts.waitUntil - now) / 3600e3))} hours.`}
         </Body>
       ) : null}
+
+      <Pressable onPress={() => router.push('/camp')} accessibilityRole="button" style={({ pressed }) => [s.card, s.rankCard, pressed && { opacity: 0.8 }]}>
+        <View style={s.rankTop}>
+          <Label>THIS MONTH&apos;S CAMP</Label>
+          <Label style={{ color: color.bone }}>{`${cs.camp.daysLeft} ${cs.camp.daysLeft === 1 ? 'DAY' : 'DAYS'} LEFT ›`}</Label>
+        </View>
+        <Text style={s.cardName}>{cs.camp.theme.name}</Text>
+        {cs.won ? (
+          <Body style={{ color: color.blaze }}>Camp won. It is on your record.</Body>
+        ) : cs.ready ? (
+          <Body style={{ color: color.blaze }}>The camp fight is open.</Body>
+        ) : (
+          <View style={{ marginTop: space.sm }}>
+            <Meter label="CAMP ROUNDS" readout={`${Math.min(cs.rounds, CAMP_ROUNDS)} / ${CAMP_ROUNDS}`} value={Math.min(100, Math.round((cs.rounds / CAMP_ROUNDS) * 100))} />
+          </View>
+        )}
+      </Pressable>
+
+      <Pressable onPress={() => router.push('/ladder')} accessibilityRole="button" style={({ pressed }) => [s.card, s.rankCard, s.ladderCard, pressed && { opacity: 0.8 }]}>
+        <View style={{ flex: 1 }}>
+          <Label>THE LADDER / THIS WEEK</Label>
+          <Body style={{ marginTop: space.xs }}>
+            {!board
+              ? 'See where you stand.'
+              : !board.me.handle
+                ? board.me.points > 0
+                  ? `${board.me.points} points waiting. Join to get on the board.`
+                  : 'Join the ladder and see where you stand.'
+                : board.me.pos
+                  ? `${board.me.points} points. ${board.total} ${board.total === 1 ? 'rep' : 'reps'} on the board.`
+                  : 'No points yet this week. One round puts you on the board.'}
+          </Body>
+        </View>
+        {board?.me.handle && board.me.pos ? <Text style={s.ladderPos}>{`#${board.me.pos}`}</Text> : <Label style={{ color: color.bone }}>›</Label>}
+      </Pressable>
 
       <Label style={{ marginTop: space.xl }}>NEXT BOUT / {today.drill.name.toUpperCase()}</Label>
       <Text style={s.vs}>
@@ -263,6 +302,9 @@ const s = StyleSheet.create({
   card: { backgroundColor: color.panel, borderWidth: 1, borderColor: color.line, borderRadius: radius.md, padding: space.lg },
   rankCard: { marginTop: space.lg },
   rankTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  cardName: { fontFamily: font.head, fontSize: 34, color: color.bone, textTransform: 'uppercase', marginTop: space.xs },
+  ladderCard: { flexDirection: 'row', alignItems: 'center', gap: space.lg },
+  ladderPos: { fontFamily: font.head, fontSize: 44, color: color.blaze },
   rankName: { fontFamily: font.head, fontSize: 44, color: color.blaze, textTransform: 'uppercase', marginTop: space.xs },
   formCard: { flexDirection: 'row', alignItems: 'center', gap: space.lg, marginTop: space.xl },
   vs: { fontFamily: font.head, fontSize: 34, color: color.bone, textTransform: 'uppercase', marginTop: space.xs },

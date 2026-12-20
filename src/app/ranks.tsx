@@ -18,7 +18,7 @@ export default function Ranks() {
 
   return (
     <Screen>
-      <StatusRow status="RANKS / THE LADDER" dot={false} onLogo={() => router.back()} />
+      <StatusRow status="RANKS / THE BELTS" dot={false} onLogo={() => router.back()} />
       <View style={{ marginTop: space.lg }}>
         <Head size="hero">Earn</Head>
         <Head size="hero" style={{ color: color.blaze, marginTop: -26 }}>
@@ -50,7 +50,7 @@ export default function Ranks() {
         <View style={s.tester}>
           <Label hot>TESTER ACCOUNT</Label>
           <Body dim style={{ marginTop: space.xs, fontSize: 14 }}>
-            Every title fight is open for you. Set your rank to see any rung of the ladder.
+            Every title fight is open for you. Set your rank to see any of them.
           </Body>
           <View style={{ marginTop: space.md }}>
             <Segmented
@@ -63,7 +63,7 @@ export default function Ranks() {
         </View>
       ) : null}
 
-      <Label style={{ marginTop: space.xl }}>THE LADDER</Label>
+      <Label style={{ marginTop: space.xl }}>THE RANKS</Label>
       {RANKS.map((r, i) => {
         const mine = i === ts.rank;
         const done = i < ts.rank;

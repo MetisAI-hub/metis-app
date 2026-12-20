@@ -37,7 +37,13 @@ export type AppState = {
   tester?: boolean;
   /** Playbook lessons finished: stage key to when. */
   lessons?: Partial<Record<StageKey, number>>;
+  /** Monthly camps, by camp key ("2026-12"): rounds fought on the camp drill and the camp fight. */
+  camps?: Record<string, CampRecord>;
+  /** The handle this rep shows on the Ladder, once they have joined. */
+  handle?: string;
 };
+
+export type CampRecord = { rounds: number; best: number; fight?: { at: number; score: number; won: boolean } };
 
 const EMPTY: AppState = { profile: null, scores: {}, history: [], plan: '', next: null, redos: [] };
 const KEY = 'metis.state.v1';

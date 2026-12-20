@@ -7,6 +7,7 @@ import { Platform } from 'react-native';
 import { DRILLS, type Drill } from '@/content/drills';
 import { stageByKey } from '@/content/playbook';
 import * as demo from '@/lib/demo';
+import { demoPoints } from '@/lib/ladder';
 import type { Profile } from '@/lib/store';
 import type { BuyerCard, Line, RedoResult, Verdict } from '@/lib/types';
 
@@ -124,14 +125,17 @@ export async function buyerTurn(
   return call({ action: 'turn', profile: wireProfile(profile), drill: wireDrill(drill), difficulty, buyer, log, ...extra }, 40000);
 }
 
-export function scoreRound(
+export async function scoreRound(
   profile: Profile,
   drill: Drill,
   difficulty: 1 | 2 | 3,
   buyer: BuyerCard,
   log: Line[],
 ): Promise<Verdict> {
-  if (!live) return demo.scoreRound(drill, buyer, log);
+  if (!live) {
+    const v = await demo.scoreRound(drill, buyer, log);
+    return { ...v, ladder: demoPoints(Math.round(v.score * [1, 1.25, 1.5][difficulty - 1])) };
+  }
   return call({
     action: 'verdict',
     profile: wireProfile(profile),
@@ -143,8 +147,11 @@ export function scoreRound(
   });
 }
 
-export function judgeRedo(profile: Profile, buyer: BuyerCard, buyerLine: string, attempt: string): Promise<RedoResult> {
-  if (!live) return demo.judgeRedo(attempt);
+export async function judgeRedo(profile: Profile, buyer: BuyerCard, buyerLine: string, attempt: string): Promise<RedoResult> {
+  if (!live) {
+    const r = await demo.judgeRedo(attempt);
+    return { ...r, ladder: demoPoints({ Landed: 15, Closer: 8, Missed: 3 }[r.verdict]) };
+  }
   return call({ action: 'redo', profile: wireProfile(profile), buyer, buyerLine, attempt });
 }
 
