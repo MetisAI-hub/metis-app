@@ -8,7 +8,7 @@ import { Platform } from 'react-native';
 /** Public client keys: they are meant to ship inside the app. */
 const SENTRY_DSN = process.env.EXPO_PUBLIC_SENTRY_DSN ??
   'https://5ee6eddbdb39527df41ccf77431eb4d2@o4512631990845440.ingest.us.sentry.io/4512631995564032';
-const POSTHOG_KEY = process.env.EXPO_PUBLIC_POSTHOG_KEY ?? '';
+const POSTHOG_KEY = process.env.EXPO_PUBLIC_POSTHOG_KEY ?? 'phc_rFUVSvzz35NoWv8m8WtF5SuxGkuG7fPoau8kVRmU7WkX';
 const POSTHOG_HOST = process.env.EXPO_PUBLIC_POSTHOG_HOST ?? 'https://us.i.posthog.com';
 
 const web = Platform.OS === 'web';
