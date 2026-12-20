@@ -176,3 +176,17 @@ export const CALL_TYPES = [
 ] as const;
 
 export const drillById = (id: string) => DRILLS.find((d) => d.id === id);
+
+/** Who you face in each drill, for the fight card ("You vs ..."). */
+export const FOES: Record<DrillId, string> = {
+  full: 'The full call',
+  open: 'The cold pickup',
+  diag: 'The closed book',
+  reframe: 'The happy customer',
+  ladder: 'The objection wall',
+  price: 'The price squeeze',
+  group: 'The committee',
+  stall: 'The do-nothing',
+  care: 'The nervous buyer',
+  rehearse: "Tomorrow's buyer",
+};
