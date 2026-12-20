@@ -47,17 +47,22 @@ async function fail(res: Response): Promise<never> {
   throw new CoachError('server', body.deepgram ? `voice ${res.status} / deepgram ${body.deepgram}` : '');
 }
 
-async function call<T>(body: object): Promise<T> {
+async function call<T>(body: object, timeoutMs = 60000): Promise<T> {
   const h = await headers();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   let res: Response;
   try {
     res = await fetch(`${URL_}/functions/v1/${FUNCTION}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...h },
       body: JSON.stringify(body),
+      signal: ctrl.signal,
     });
   } catch {
     throw new CoachError('offline');
+  } finally {
+    clearTimeout(timer);
   }
   if (!res.ok) await fail(res);
   return (await res.json()) as T;
@@ -80,15 +85,43 @@ export function makeBuyer(profile: Profile, drill: Drill, notes?: string): Promi
   return call({ action: 'buyer', profile: wireProfile(profile), drill: wireDrill(drill), notes: notes || undefined });
 }
 
-export function buyerTurn(
+export type TurnResult = { text: string; ended: boolean; heard?: string; audio?: string };
+
+/** Read a recording as base64 (the phone's file plumbing is unreliable for raw uploads). */
+async function audioBase64(uri: string) {
+  if (Platform.OS !== 'web') return new File(uri).base64();
+  const buf = new Uint8Array(await (await fetch(uri)).arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+  return btoa(bin);
+}
+
+function mimeOf(uri: string) {
+  const ext = uri.split('?')[0].split('.').pop()?.toLowerCase();
+  return ext === 'webm' ? 'audio/webm' : ext === 'wav' ? 'audio/wav' : 'audio/mp4';
+}
+
+/**
+ * The buyer's next line. For spoken rounds pass the rep's recording (heard comes
+ * back as text) and the buyer's voice (audio comes back as MP3 base64): one call
+ * instead of three.
+ */
+export async function buyerTurn(
   profile: Profile,
   drill: Drill,
   difficulty: 1 | 2 | 3,
   buyer: BuyerCard,
   log: Line[],
-): Promise<{ text: string; ended: boolean }> {
+  opts: { recording?: string; voice?: string } = {},
+): Promise<TurnResult> {
   if (!live) return demo.buyerTurn(buyer, log);
-  return call({ action: 'turn', profile: wireProfile(profile), drill: wireDrill(drill), difficulty, buyer, log });
+  const extra: Record<string, string> = {};
+  if (opts.recording) {
+    extra.audio = await audioBase64(opts.recording);
+    extra.mime = mimeOf(opts.recording);
+  }
+  if (opts.voice) extra.voice = opts.voice;
+  return call({ action: 'turn', profile: wireProfile(profile), drill: wireDrill(drill), difficulty, buyer, log, ...extra }, 40000);
 }
 
 export function scoreRound(
@@ -118,19 +151,8 @@ export function judgeRedo(profile: Profile, buyer: BuyerCard, buyerLine: string,
 /** Turn the rep's recording into text (Deepgram, via the coach). */
 export async function hear(uri: string): Promise<string> {
   if (!live) throw new CoachError('voiceoff');
-  const ext = uri.split('?')[0].split('.').pop()?.toLowerCase();
-  const mime = ext === 'webm' ? 'audio/webm' : ext === 'wav' ? 'audio/wav' : 'audio/mp4';
-  // Sent as base64 inside JSON: the phone's file and blob plumbing is not
-  // reliable for raw uploads, plain JSON always is.
-  let audio: string;
-  if (Platform.OS === 'web') {
-    const buf = new Uint8Array(await (await fetch(uri)).arrayBuffer());
-    let bin = '';
-    for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
-    audio = btoa(bin);
-  } else {
-    audio = await new File(uri).base64();
-  }
+  const mime = mimeOf(uri);
+  const audio = await audioBase64(uri);
   const h = await headers();
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 25000);

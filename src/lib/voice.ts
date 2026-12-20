@@ -78,10 +78,43 @@ function robot(clean: string, onDone?: () => void) {
   );
 }
 
+const cleanLine = (text: string) => text.replace(/\[END\]/gi, '').replace(/\*[^*]+\*/g, '').trim();
+
+/** Play an MP3 file or address; falls back to the phone's voice if it never starts. */
+function play(src: string, clean: string, mine: number, onDone?: () => void) {
+  if (mine !== token) return onDone?.(); // cut off while loading
+  voiceMode = 'natural';
+  const p = createAudioPlayer(src);
+  player = p;
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(guard);
+    onDone?.();
+  };
+  let started = false;
+  const guard = setTimeout(() => {
+    if (started || mine !== token) return;
+    if (player === p) stopPlayer();
+    voiceMode = 'phone: voice did not start';
+    finished = true;
+    robot(clean, onDone);
+  }, 8000);
+  p.addListener('playbackStatusUpdate', (st) => {
+    if (st.playing) started = true;
+    if (st.didJustFinish) {
+      finish();
+      if (player === p) stopPlayer();
+    }
+  });
+  p.play();
+}
+
 /** Read a buyer line aloud. Calls onDone when finished or stopped. */
 export function say(text: string, onDone?: () => void, buyer?: BuyerCard) {
   hush();
-  const clean = text.replace(/\[END\]/gi, '').replace(/\*[^*]+\*/g, '').trim();
+  const clean = cleanLine(text);
   if (!clean) return onDone?.();
   const mine = token;
   // Play through the loudspeaker even when the silent switch is on.
@@ -97,37 +130,32 @@ export function say(text: string, onDone?: () => void, buyer?: BuyerCard) {
       // On the phone, download the MP3 natively first, then play the file.
       const local =
         Platform.OS === 'web'
-          ? src
+          ? src.uri
           : (await File.downloadFileAsync(src.uri, new File(Paths.cache, `buyer-${n++ % 4}.mp3`), { headers: src.headers, idempotent: true }))
               .uri;
-      if (mine !== token) return onDone?.(); // cut off while loading
-      voiceMode = 'natural';
-      const p = createAudioPlayer(local);
-      player = p;
-      let finished = false;
-      const finish = () => {
-        if (finished) return;
-        finished = true;
-        clearTimeout(guard);
-        onDone?.();
-      };
-      // If the stream never starts, fall back to the phone's voice.
-      let started = false;
-      const guard = setTimeout(() => {
-        if (started || mine !== token) return;
-        if (player === p) stopPlayer();
-        voiceMode = 'phone: voice did not start';
-        finished = true;
-        robot(clean, onDone);
-      }, 8000);
-      p.addListener('playbackStatusUpdate', (st) => {
-        if (st.playing) started = true;
-        if (st.didJustFinish) {
-          finish();
-          if (player === p) stopPlayer();
-        }
-      });
-      p.play();
+      play(local, clean, mine, onDone);
+    })
+    .catch((e) => {
+      voiceMode = `phone: ${String((e as Error)?.message ?? e).slice(0, 60)}`;
+      robot(clean, onDone);
+    });
+}
+
+/** Play a buyer line whose voice already came back with the reply (MP3 as base64). */
+export function sayAudio(mp3: string, text: string, onDone?: () => void) {
+  hush();
+  const clean = cleanLine(text);
+  const mine = token;
+  setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true })
+    .catch(() => {})
+    .then(async () => {
+      if (mine !== token) return onDone?.();
+      if (Platform.OS === 'web') return play(`data:audio/mpeg;base64,${mp3}`, clean, mine, onDone);
+      const f = new File(Paths.cache, `buyer-${n++ % 4}.mp3`);
+      if (f.exists) f.delete();
+      f.create();
+      await f.write(mp3, { encoding: 'base64' });
+      play(f.uri, clean, mine, onDone);
     })
     .catch((e) => {
       voiceMode = `phone: ${String((e as Error)?.message ?? e).slice(0, 60)}`;

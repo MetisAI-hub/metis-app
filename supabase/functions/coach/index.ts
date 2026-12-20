@@ -98,6 +98,11 @@ const Req = z.discriminatedUnion('action', [
     difficulty: Difficulty,
     buyer: BuyerCard,
     log: z.array(Line).max(80),
+    // Fast path for spoken rounds: the rep's recording comes with the turn and the
+    // buyer's voice goes back with the reply, so one call does hear, think and speak.
+    audio: str(6_000_000).optional(),
+    mime: z.enum(['audio/mp4', 'audio/webm', 'audio/wav']).optional(),
+    voice: z.enum(VOICES).optional(),
   }),
   z.object({
     action: z.literal('verdict'),
@@ -180,9 +185,11 @@ async function buyerTurn(r: Extract<z.infer<typeof Req>, { action: 'turn' }>) {
   }
   const res = await client.beta.messages.create({
     model: MODEL,
-    max_tokens: 4000,
+    max_tokens: 400,
     betas: BETAS,
     fallbacks: 'default',
+    // A buyer line needs no deep reasoning: thinking off keeps the reply quick.
+    thinking: { type: 'between_tools' },
     output_config: { effort: 'low' },
     // The character prompt is the same for every turn of a round, so cache it.
     system: [{ type: 'text', text: buyerSystem(r), cache_control: { type: 'ephemeral' } }],
@@ -195,7 +202,7 @@ async function buyerTurn(r: Extract<z.infer<typeof Req>, { action: 'turn' }>) {
     .replace(/^BUYER:\s*/i, '')
     .trim();
   const ended = /\[END\]/i.test(text) || r.log.length >= 79;
-  text = text.replace(/\[END\]/gi, '').trim();
+  text = text.replace(/\[END\]/gi, '').replace(/\*[^*]+\*/g, '').trim();
   return { text, ended };
 }
 
@@ -257,8 +264,10 @@ async function caller(req: Request, q?: URLSearchParams): Promise<string | null>
   const auth = req.headers.get('authorization') ?? '';
   const token = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : q?.get('token') ?? '';
   if (!token) return null;
-  const { data, error } = await admin.auth.getUser(token);
-  return error ? null : data.user?.id ?? null;
+  // getClaims checks the token's signature locally (no trip to the auth server)
+  // when the project uses signing keys, and falls back to asking the server.
+  const { data, error } = await admin.auth.getClaims(token);
+  return error ? null : (data?.claims?.sub as string | undefined) ?? null;
 }
 
 /** Count this call against the rep's day. Returns a response to send back if they are over. */
@@ -278,43 +287,84 @@ async function overLimit(uid: string, isRound: boolean): Promise<Response | null
   return reply({ error: 'limit', which: data }, 429);
 }
 
-async function transcribe(audio: ArrayBuffer, mime: string) {
+/** A voice failure, turned into the matching response by the handler. */
+class VoiceFail extends Error {
+  constructor(public res: Response) {
+    super('voice');
+  }
+}
+
+const fromBase64 = (b64: string) => {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes.buffer;
+};
+
+const toBase64 = (buf: ArrayBuffer) => {
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+};
+
+/** Deepgram Nova-3: the rep's recording to text. */
+async function stt(audio: ArrayBuffer, mime: string): Promise<string> {
   const key = dgKey();
-  if (!key) return reply({ error: 'voice-off' }, 503);
-  if (!audio.byteLength) return reply({ error: 'Bad request' }, 400);
-  if (audio.byteLength > MAX_AUDIO) return reply({ error: 'too long' }, 413);
+  if (!key) throw new VoiceFail(reply({ error: 'voice-off' }, 503));
+  if (!audio.byteLength) throw new VoiceFail(reply({ error: 'Bad request' }, 400));
+  if (audio.byteLength > MAX_AUDIO) throw new VoiceFail(reply({ error: 'too long' }, 413));
   const res = await fetch('https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&language=en', {
     method: 'POST',
     headers: { Authorization: `Token ${key}`, 'Content-Type': mime },
     body: audio,
   });
-  if (res.status === 429) return reply({ error: 'busy' }, 429);
+  if (res.status === 429) throw new VoiceFail(reply({ error: 'busy' }, 429));
   if (!res.ok) {
     console.error('Deepgram error', res.status, await res.text().catch(() => ''));
-    return reply({ error: 'upstream', deepgram: res.status }, 502);
+    throw new VoiceFail(reply({ error: 'upstream', deepgram: res.status }, 502));
   }
   const out = await res.json();
   const text: string = out?.results?.channels?.[0]?.alternatives?.[0]?.transcript ?? '';
-  return reply({ text: text.trim() });
+  return text.trim();
 }
 
-async function speak(text: string, voice: string) {
+/** Deepgram Aura-2: a buyer line to MP3. */
+async function tts(text: string, voice: string): Promise<ArrayBuffer> {
   const key = dgKey();
-  if (!key) return reply({ error: 'voice-off' }, 503);
+  if (!key) throw new VoiceFail(reply({ error: 'voice-off' }, 503));
   const res = await fetch(`https://api.deepgram.com/v1/speak?model=${voice}&encoding=mp3`, {
     method: 'POST',
     headers: { Authorization: `Token ${key}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ text }),
   });
-  if (res.status === 429) return reply({ error: 'busy' }, 429);
-  if (!res.ok || !res.body) {
+  if (res.status === 429) throw new VoiceFail(reply({ error: 'busy' }, 429));
+  if (!res.ok) {
     console.error('Deepgram speak error', res.status, await res.text().catch(() => ''));
-    return reply({ error: 'upstream', deepgram: res.status }, 502);
+    throw new VoiceFail(reply({ error: 'upstream', deepgram: res.status }, 502));
   }
-  const mp3 = await res.arrayBuffer();
-  return new Response(mp3, {
-    headers: { ...CORS, 'Content-Type': 'audio/mpeg', 'Content-Length': String(mp3.byteLength), 'Cache-Control': 'no-store' },
-  });
+  return await res.arrayBuffer();
+}
+
+async function transcribe(audio: ArrayBuffer, mime: string) {
+  try {
+    return reply({ text: await stt(audio, mime) });
+  } catch (e) {
+    if (e instanceof VoiceFail) return e.res;
+    throw e;
+  }
+}
+
+async function speak(text: string, voice: string) {
+  try {
+    const mp3 = await tts(text, voice);
+    return new Response(mp3, {
+      headers: { ...CORS, 'Content-Type': 'audio/mpeg', 'Content-Length': String(mp3.byteLength), 'Cache-Control': 'no-store' },
+    });
+  } catch (e) {
+    if (e instanceof VoiceFail) return e.res;
+    throw e;
+  }
 }
 
 Deno.serve(async (req) => {
@@ -368,16 +418,32 @@ layer is where the real concern sits: "circumstances", "other people" or "self".
         );
         return reply(card);
       }
-      case 'hear': {
-        const bin = atob(r.audio);
-        const bytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        return await transcribe(bytes.buffer, r.mime);
-      }
+      case 'hear':
+        return await transcribe(fromBase64(r.audio), r.mime);
       case 'speak':
         return await speak(r.text, r.voice);
-      case 'turn':
-        return reply(await buyerTurn(r));
+      case 'turn': {
+        // Spoken round: hear the rep first. Nothing heard means no buyer line.
+        let heard: string | undefined;
+        let log = r.log;
+        if (r.audio) {
+          heard = await stt(fromBase64(r.audio), r.mime ?? 'audio/mp4');
+          if (!heard) return reply({ heard: '', text: '', ended: false });
+          log = [...log, { who: 'seller' as const, text: heard }].slice(-80);
+        }
+        const turn = await buyerTurn({ ...r, log });
+        // The buyer's voice rides back with the line. If it fails, the app reads it out itself.
+        let audio: string | undefined;
+        if (r.voice && dgKey()) {
+          audio = await tts(turn.text, r.voice)
+            .then(toBase64)
+            .catch((e) => {
+              console.error('voice for turn failed', e instanceof VoiceFail ? e.res.status : e);
+              return undefined;
+            });
+        }
+        return reply({ ...turn, heard, audio });
+      }
       case 'verdict': {
         const nFix = r.profile.level === 'learning' ? 1 : r.profile.level === 'expert' ? 3 : 2;
         return reply(await json(Verdict, verdictPrompt(r, nFix), 'medium'));
@@ -392,6 +458,7 @@ layer is where the real concern sits: "circumstances", "other people" or "self".
         );
     }
   } catch (e) {
+    if (e instanceof VoiceFail) return e.res;
     if (e instanceof Refused) return reply({ error: 'refused' }, 422);
     if (e instanceof Anthropic.RateLimitError) return reply({ error: 'busy' }, 429);
     if (e instanceof Anthropic.APIError) {

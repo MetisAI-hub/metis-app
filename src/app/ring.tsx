@@ -13,11 +13,11 @@ import { Body, Button, Head, Label } from '@/components/ui';
 import { Wave } from '@/components/wave';
 import { DIFFICULTIES } from '@/content/drills';
 import { stageByKey } from '@/content/playbook';
-import { buyerTurn, canHear, CoachError, errorText, hear } from '@/lib/coach';
+import { buyerTurn, canHear, CoachError, errorText, voiceOn as coachVoiceOn } from '@/lib/coach';
 import { useRound } from '@/lib/round';
 import { useStore } from '@/lib/store';
 import type { Line } from '@/lib/types';
-import { hush, say as speak, useMic, voiceMode } from '@/lib/voice';
+import { hush, say as speak, sayAudio, useMic, voiceFor, voiceMode } from '@/lib/voice';
 import { color, font, radius, space } from '@/theme';
 
 export default function Ring() {
@@ -42,30 +42,39 @@ export default function Ring() {
 
   const log = round?.log ?? [];
 
+  // One call to the coach per turn: it hears the rep (when they talked), writes the
+  // buyer's line and sends the buyer's voice back with it.
   const buyerSpeaks = useCallback(
-    async (current: Line[]) => {
+    async (current: Line[], recording?: string) => {
       if (!round) return;
       setBusy(true);
       setErr('');
       try {
-        const r = await buyerTurn(state.profile!, round.drill, round.difficulty, round.buyer, current);
+        const voice = voiceRef.current && (await coachVoiceOn()) ? voiceFor(round.buyer) : undefined;
+        const r = await buyerTurn(state.profile!, round.drill, round.difficulty, round.buyer, current, { recording, voice });
+        if (recording) {
+          if (!r.heard) {
+            setErr("Didn't catch that. Hold the button the whole time you talk.");
+            return;
+          }
+          current = [...current, { who: 'seller' as const, text: r.heard }];
+        }
         const next = [...current, { who: 'buyer' as const, text: r.text }];
         setRound((rd) => (rd ? { ...rd, log: next } : rd));
         if (r.ended) setOver(true);
         const toVerdict = () => r.ended && setTimeout(() => router.replace('/verdict'), 900);
         if (voiceRef.current) {
           setTalking(true);
-          speak(
-            r.text,
-            () => {
-              setTalking(false);
-              toVerdict();
-            },
-            round.buyer,
-          );
+          const done = () => {
+            setTalking(false);
+            toVerdict();
+          };
+          if (r.audio) sayAudio(r.audio, r.text, done);
+          else speak(r.text, done, round.buyer);
         } else if (r.ended) setTimeout(() => router.replace('/verdict'), 2200);
       } catch (e) {
         setErr(errorText(e));
+        if (e instanceof CoachError && e.kind === 'voiceoff') setTyping(true);
       } finally {
         setBusy(false);
       }
@@ -128,14 +137,10 @@ export default function Ring() {
   const talkEnd = async () => {
     const uri = await mic.finish();
     if (!uri) return;
+    if (busy || over) return;
     setHearing(true);
     try {
-      const text = (await hear(uri)).trim();
-      if (!text) setErr('Didn\'t catch that. Hold the button the whole time you talk.');
-      else sendLine(text);
-    } catch (e) {
-      setErr(errorText(e));
-      if (e instanceof CoachError && e.kind === 'voiceoff') setTyping(true);
+      await buyerSpeaks(log, uri);
     } finally {
       setHearing(false);
     }
@@ -152,9 +157,7 @@ export default function Ring() {
   const firstName = round.buyer.name.split(' ')[0];
   const micLabel = mic.on
     ? 'Listening. Let go to send.'
-    : hearing
-      ? 'Hearing you…'
-      : busy
+    : busy || hearing
         ? `${firstName} is thinking…`
         : talking
           ? `${firstName} is talking. Hold to cut in.`
@@ -181,7 +184,7 @@ export default function Ring() {
   const turns = log.filter((l) => l.who === 'seller').length;
   const hints = round.drill.stages.flatMap((k) => stageByKey(k).moves);
   const hint = hints[turns % hints.length];
-  const waveLabel = mic.on ? 'YOUR ANSWER' : talking ? `${firstName.toUpperCase()} IS TALKING` : hearing ? 'HEARING YOU' : busy ? `${firstName.toUpperCase()} IS THINKING` : 'THE LINE IS YOURS';
+  const waveLabel = mic.on ? 'YOUR ANSWER' : talking ? `${firstName.toUpperCase()} IS TALKING` : busy || hearing ? `${firstName.toUpperCase()} IS THINKING` : 'THE LINE IS YOURS';
 
   return (
     <SafeAreaView style={s.page} edges={['top', 'bottom']}>
