@@ -10,15 +10,12 @@ import * as demo from '@/lib/demo';
 import type { Profile } from '@/lib/store';
 import type { BuyerCard, Line, RedoResult, Verdict } from '@/lib/types';
 
-// Public values: the project URL and the publishable key are meant to ship
-// inside the app. The secret key and the Claude key never leave Supabase.
-const URL_ = process.env.EXPO_PUBLIC_SUPABASE_URL ?? 'https://fvupwucjbtljsvpsrufu.supabase.co';
-const KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? 'sb_publishable_bIL0YAMdWraAc0uiyHMofA_pTo5e_ds';
+import { accessToken, live, SUPABASE_KEY as KEY, SUPABASE_URL as URL_ } from '@/lib/supabase';
+
+export { live };
 
 // Supabase gave the deployed coach the slug "super-action"; the code is supabase/functions/coach.
 const FUNCTION = process.env.EXPO_PUBLIC_COACH_FUNCTION ?? 'super-action';
-
-export const live = process.env.EXPO_PUBLIC_DEMO !== '1' && Boolean(URL_ && KEY);
 
 // Hearing the rep needs Deepgram behind the coach. Off until it is set up; the
 // rep types (or uses the keyboard's own mic) meanwhile.
@@ -26,28 +23,43 @@ export const canHear = live && process.env.EXPO_PUBLIC_VOICE !== '0';
 
 export class CoachError extends Error {
   constructor(
-    public kind: 'refused' | 'busy' | 'offline' | 'server' | 'voiceoff',
+    public kind: 'refused' | 'busy' | 'offline' | 'server' | 'voiceoff' | 'limit' | 'signedout',
     public detail = '',
   ) {
     super(kind);
   }
 }
 
+/** Headers for every coach call: the publishable key, plus who is signed in. */
+async function headers(): Promise<Record<string, string>> {
+  const token = await accessToken();
+  if (!token) throw new CoachError('signedout');
+  return { apikey: KEY, Authorization: `Bearer ${token}` };
+}
+
+/** 401 means the sign-in ran out; 429 is either the daily limit or Claude being busy. */
+async function fail(res: Response): Promise<never> {
+  const body = (await res.json().catch(() => ({}))) as { error?: string; deepgram?: number };
+  if (res.status === 401) throw new CoachError('signedout');
+  if (res.status === 429) throw new CoachError(body.error === 'limit' ? 'limit' : 'busy');
+  if (res.status === 422) throw new CoachError('refused');
+  if (res.status === 503) throw new CoachError('voiceoff');
+  throw new CoachError('server', body.deepgram ? `voice ${res.status} / deepgram ${body.deepgram}` : '');
+}
+
 async function call<T>(body: object): Promise<T> {
+  const h = await headers();
   let res: Response;
   try {
     res = await fetch(`${URL_}/functions/v1/${FUNCTION}`, {
       method: 'POST',
-      // Publishable keys are not JWTs, so they go in the apikey header only.
-      headers: { 'Content-Type': 'application/json', apikey: KEY },
+      headers: { 'Content-Type': 'application/json', ...h },
       body: JSON.stringify(body),
     });
   } catch {
     throw new CoachError('offline');
   }
-  if (res.status === 422) throw new CoachError('refused');
-  if (res.status === 429) throw new CoachError('busy');
-  if (!res.ok) throw new CoachError('server');
+  if (!res.ok) await fail(res);
   return (await res.json()) as T;
 }
 
@@ -119,13 +131,14 @@ export async function hear(uri: string): Promise<string> {
   } else {
     audio = await new File(uri).base64();
   }
+  const h = await headers();
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 25000);
   let res: Response;
   try {
     res = await fetch(`${URL_}/functions/v1/${FUNCTION}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: KEY },
+      headers: { 'Content-Type': 'application/json', ...h },
       body: JSON.stringify({ action: 'hear', audio, mime }),
       signal: ctrl.signal,
     });
@@ -134,12 +147,7 @@ export async function hear(uri: string): Promise<string> {
   } finally {
     clearTimeout(timer);
   }
-  if (res.status === 503) throw new CoachError('voiceoff');
-  if (res.status === 429) throw new CoachError('busy');
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { deepgram?: number };
-    throw new CoachError('server', `voice ${res.status}${body.deepgram ? ` / deepgram ${body.deepgram}` : ''}`);
-  }
+  if (!res.ok) await fail(res);
   return ((await res.json()) as { text: string }).text;
 }
 
@@ -156,10 +164,18 @@ export function voiceOn(): Promise<boolean> {
   return voiceOk;
 }
 
-/** Address the audio player streams a buyer line from (Deepgram Aura-2, via the coach). */
-export function voiceSource(text: string, voice: string) {
-  const q = `speak=${encodeURIComponent(text)}&voice=${voice}&apikey=${KEY}`;
-  return { uri: `${URL_}/functions/v1/${FUNCTION}?${q}`, headers: { apikey: KEY } };
+/** Address the phone downloads a buyer line from (Deepgram Aura-2, via the coach). */
+export async function voiceSource(text: string, voice: string) {
+  const h = await headers();
+  let q = `speak=${encodeURIComponent(text)}&voice=${voice}&apikey=${KEY}`;
+  // The web player cannot send headers, so the sign-in rides in the address there.
+  if (Platform.OS === 'web') q += `&token=${encodeURIComponent(h.Authorization.slice(7))}`;
+  return { uri: `${URL_}/functions/v1/${FUNCTION}?${q}`, headers: h };
+}
+
+/** Delete the rep's account and everything saved to it (Apple requires this in the app). */
+export async function deleteAccount(): Promise<void> {
+  await call({ action: 'delete' });
 }
 
 export const errorText = (e: unknown) =>
@@ -171,5 +187,7 @@ export const errorText = (e: unknown) =>
         offline: 'No signal. Check your connection and go again.',
         server: 'Line dropped. Go again.',
         voiceoff: 'Talking is not switched on yet. Tap "Type instead" for now.',
+        limit: "That's today's rounds done. The bell rings again tomorrow.",
+        signedout: 'Your sign-in ran out. Close Metis, open it and sign in again.',
       }[e.kind]
     : 'Line dropped. Go again.';

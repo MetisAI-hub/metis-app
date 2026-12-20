@@ -53,3 +53,16 @@ the recording goes to the coach, which sends it to Deepgram (Nova-3) and returns
 the text. Both need `DEEPGRAM_API_KEY` in the Supabase Edge Function secrets and
 the function redeployed. Without the key the buyer falls back to the phone's own
 voice and the rep is switched to typing.
+
+## Accounts and the daily limit
+
+Reps sign in with a code sent to their email (no passwords). Their corner,
+scores and rounds are saved to the `profiles` table, so a new phone picks up
+where the old one left off. The coach checks who is calling on every request
+and counts it in the `usage` table: 10 new rounds and 600 coach calls a day
+by default (change with the Supabase secrets `METIS_DAILY_ROUNDS` and
+`METIS_DAILY_CALLS`). "Delete my account" is in Edit corner.
+
+One-time setup: run `supabase/setup.sql` in the Supabase SQL Editor, add
+`{{ .Token }}` to the Magic Link email template so the email carries a code,
+and redeploy the coach. Demo builds (`EXPO_PUBLIC_DEMO=1`) skip sign-in.

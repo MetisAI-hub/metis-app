@@ -93,7 +93,7 @@ export function say(text: string, onDone?: () => void, buyer?: BuyerCard) {
         return robot(clean, onDone);
       }
       if (mine !== token) return onDone?.(); // cut off while checking
-      const src = voiceSource(clean, voiceFor(buyer));
+      const src = await voiceSource(clean, voiceFor(buyer));
       // On the phone, download the MP3 natively first, then play the file.
       const local =
         Platform.OS === 'web'
