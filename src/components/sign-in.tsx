@@ -1,12 +1,13 @@
 // Sign in with a code sent by email. No passwords to forget; the first sign-in
-// makes the account.
+// makes the account. A small second path takes a password, for the few accounts
+// we set one on (App Review and test accounts cannot read a code email).
 import { useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 
 import { Q } from '@/components/field';
 import { Screen } from '@/components/screen';
 import { Body, Button, Head, Label } from '@/components/ui';
-import { checkCode, sendCode } from '@/lib/auth';
+import { checkCode, passwordSignIn, sendCode } from '@/lib/auth';
 import { color, font, radius, space } from '@/theme';
 
 const isEmail = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
@@ -15,6 +16,7 @@ function plain(e: unknown) {
   const m = (e as { message?: string })?.message?.toLowerCase() ?? '';
   if (m.includes('rate limit') || m.includes('security purposes'))
     return 'Too many codes asked for in a short time. Wait a few minutes and try again.';
+  if (m.includes('credentials')) return 'That email and password do not match.';
   if (m.includes('expired') || m.includes('invalid') || m.includes('token'))
     return 'That code did not match or has run out. Use the newest email, or send a new code.';
   if (m.includes('network') || m.includes('fetch')) return 'No signal. Check your connection and try again.';
@@ -28,6 +30,8 @@ export function SignIn() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [note, setNote] = useState('');
+  const [byPassword, setByPassword] = useState(false);
+  const [password, setPassword] = useState('');
 
   const send = async () => {
     const e = email.trim().toLowerCase();
@@ -60,6 +64,27 @@ export function SignIn() {
     }
   };
 
+  const enter = async () => {
+    const e = email.trim().toLowerCase();
+    if (!isEmail(e)) return setErr('That does not look like an email address.');
+    if (!password) return setErr('Type the password.');
+    setErr('');
+    setBusy(true);
+    try {
+      await passwordSignIn(e, password);
+      // Signed in: the app takes over from here.
+    } catch (x) {
+      setErr(plain(x));
+      setBusy(false);
+    }
+  };
+
+  const swap = () => {
+    setByPassword((v) => !v);
+    setPassword('');
+    setErr('');
+  };
+
   return (
     <Screen>
       <Label>METIS / SIGN IN</Label>
@@ -70,9 +95,11 @@ export function SignIn() {
         inside.
       </Head>
       <Body dim style={{ marginTop: space.md }}>
-        {sent
-          ? 'We emailed you a code. Type it in and you are in. No password needed.'
-          : 'Your email, then a code. No password. Your corner, scores and rounds are saved to it.'}
+        {byPassword
+          ? 'Only for an account that was given a password by Metis. Everyone else signs in with a code.'
+          : sent
+            ? 'We emailed you a code. Type it in and you are in. No password needed.'
+            : 'Your email, then a code. No password. Your corner, scores and rounds are saved to it.'}
       </Body>
 
       {!sent ? (
@@ -88,12 +115,38 @@ export function SignIn() {
             autoComplete="email"
             keyboardType="email-address"
             textContentType="emailAddress"
-            returnKeyType="send"
-            onSubmitEditing={send}
+            returnKeyType={byPassword ? 'next' : 'send'}
+            onSubmitEditing={byPassword ? undefined : send}
             accessibilityLabel="Your email"
             style={s.input}
           />
-          <Button title={busy ? 'Sending' : 'Send my code'} disabled={busy} onPress={send} style={{ marginTop: space.lg }} />
+          {byPassword ? (
+            <View>
+              <Q>Password</Q>
+              <TextInput
+                value={password}
+                onChangeText={setPassword}
+                placeholder="Password"
+                placeholderTextColor={color.dim}
+                secureTextEntry
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="current-password"
+                textContentType="password"
+                returnKeyType="go"
+                onSubmitEditing={enter}
+                accessibilityLabel="Password"
+                style={s.input}
+              />
+              <Button title={busy ? 'Checking' : 'Sign me in'} disabled={busy} onPress={enter} style={{ marginTop: space.lg }} />
+              <Button kind="ghost" title="Use an email code instead" disabled={busy} onPress={swap} />
+            </View>
+          ) : (
+            <View>
+              <Button title={busy ? 'Sending' : 'Send my code'} disabled={busy} onPress={send} style={{ marginTop: space.lg }} />
+              <Button kind="ghost" title="I was given a password" disabled={busy} onPress={swap} />
+            </View>
+          )}
         </View>
       ) : (
         <View>

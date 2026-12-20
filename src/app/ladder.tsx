@@ -62,7 +62,13 @@ export default function Ladder() {
         update((s) => ({ ...s, handle: h }));
         setEditing(false);
       } else {
-        setMsg(res === 'taken' ? 'That handle is taken. Try another.' : 'That handle will not work. Use letters and numbers.');
+        setMsg(
+          res === 'taken'
+            ? 'That handle is taken. Try another.'
+            : res === 'blocked'
+              ? 'That handle is not allowed on the board. Pick another.'
+              : 'That handle will not work. Use letters and numbers.',
+        );
       }
     } catch (e) {
       setMsg(ladderErrorText(e));

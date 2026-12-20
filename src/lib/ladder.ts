@@ -93,7 +93,7 @@ export async function fetchBoard(period: Period, belt: number, fresh = false): P
 }
 
 /** Join the ladder under this handle, or change it. */
-export async function joinLadder(handle: string, belt: number): Promise<'ok' | 'taken' | 'bad'> {
+export async function joinLadder(handle: string, belt: number): Promise<'ok' | 'taken' | 'bad' | 'blocked'> {
   const h = cleanHandle(handle);
   if (!HANDLE_RULE.test(h)) return 'bad';
   if (!live) {
@@ -105,7 +105,7 @@ export async function joinLadder(handle: string, belt: number): Promise<'ok' | '
   const { data, error } = await supabase.rpc('ladder_join', { new_handle: h, my_belt: belt });
   if (error) throw new LadderError(error.code ? 'setup' : 'offline');
   if (data === 'ok') ladderChanged();
-  return data === 'ok' || data === 'taken' ? data : 'bad';
+  return data === 'ok' || data === 'taken' || data === 'blocked' ? data : 'bad';
 }
 
 /** Take the rep's name off the ladder. */
