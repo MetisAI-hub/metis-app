@@ -1,5 +1,5 @@
 // Bottom bar styled as hardware keys with an LED, from the approved design.
-// v1 ships three keys: HOME, AGON, BOOK. LIVE and REVIEW come after launch.
+// v1 ships four keys: HOME, AGON, LADDER, BOOK. LIVE and REVIEW come after launch.
 import { Redirect } from 'expo-router';
 import { Tabs, type BottomTabBarProps } from 'expo-router/tabs';
 import * as Haptics from 'expo-haptics';
@@ -9,7 +9,7 @@ import { Led } from '@/components/ui';
 import { useStore } from '@/lib/store';
 import { color, font } from '@/theme';
 
-const LABELS: Record<string, string> = { index: 'HOME', agon: 'AGON', book: 'BOOK' };
+const LABELS: Record<string, string> = { index: 'HOME', agon: 'AGON', ladder: 'LADDER', book: 'BOOK' };
 
 function KeyBar({ state, navigateToTab, insets }: BottomTabBarProps) {
   return (
@@ -47,6 +47,7 @@ export default function TabsLayout() {
       screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: color.bg } }}>
       <Tabs.Screen name="index" />
       <Tabs.Screen name="agon" />
+      <Tabs.Screen name="ladder" />
       <Tabs.Screen name="book" />
     </Tabs>
   );
