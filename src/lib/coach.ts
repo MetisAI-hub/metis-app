@@ -25,7 +25,10 @@ export const live = process.env.EXPO_PUBLIC_DEMO !== '1' && Boolean(URL_ && KEY)
 export const canHear = live && process.env.EXPO_PUBLIC_VOICE !== '0';
 
 export class CoachError extends Error {
-  constructor(public kind: 'refused' | 'busy' | 'offline' | 'server' | 'voiceoff') {
+  constructor(
+    public kind: 'refused' | 'busy' | 'offline' | 'server' | 'voiceoff',
+    public detail = '',
+  ) {
     super(kind);
   }
 }
@@ -133,7 +136,10 @@ export async function hear(uri: string): Promise<string> {
   }
   if (res.status === 503) throw new CoachError('voiceoff');
   if (res.status === 429) throw new CoachError('busy');
-  if (!res.ok) throw new CoachError('server');
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { deepgram?: number };
+    throw new CoachError('server', `voice ${res.status}${body.deepgram ? ` / deepgram ${body.deepgram}` : ''}`);
+  }
   return ((await res.json()) as { text: string }).text;
 }
 
@@ -158,7 +164,8 @@ export function voiceSource(text: string, voice: string) {
 
 export const errorText = (e: unknown) =>
   e instanceof CoachError
-    ? {
+    ? (e.detail ? `[${e.detail}] ` : '') +
+      {
         refused: 'The coach would not run that one. Try a different line.',
         busy: 'The coach is flat out. Give it ten seconds and go again.',
         offline: 'No signal. Check your connection and go again.',

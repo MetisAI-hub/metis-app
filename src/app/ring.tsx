@@ -306,7 +306,7 @@ export default function Ring() {
             </Pressable>
           </View>
           <Pressable onPress={toggleVoice} hitSlop={10} accessibilityRole="button" style={{ alignSelf: 'center', marginTop: space.sm }}>
-            <Label hot={voiceOn}>{voiceOn ? `BUYER VOICE ON / ${voiceMode === 'natural' ? 'NATURAL' : 'PHONE'}` : 'BUYER VOICE OFF'}</Label>
+            <Label hot={voiceOn}>{voiceOn ? `BUYER VOICE ON / ${voiceMode.toUpperCase()}` : 'BUYER VOICE OFF'}</Label>
           </Pressable>
         </View>
       </KeyboardAvoidingView>
