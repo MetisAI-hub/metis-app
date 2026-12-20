@@ -8,11 +8,12 @@ import {
   setAudioModeAsync,
   useAudioRecorder,
 } from 'expo-audio';
-import { File, Paths } from 'expo-file-system';
 import * as Speech from 'expo-speech';
+
+import { File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 
-import { voiceAudio } from '@/lib/coach';
+import { voiceOn, voiceSource } from '@/lib/coach';
 import type { BuyerCard } from '@/lib/types';
 import { useCallback, useRef, useState } from 'react';
 
@@ -53,10 +54,12 @@ export function voiceFor(buyer: BuyerCard) {
   return h % 2 === 0 ? pool[0] : pool[1 + (h % 3)];
 }
 
-let natural = true; // flips off for the session if the coach has no voice yet
 let player: ReturnType<typeof createAudioPlayer> | null = null;
-let n = 0;
 let token = 0;
+let n = 0;
+
+/** What the buyer is speaking with right now, shown small in the ring. */
+export let voiceMode: 'natural' | 'phone' = 'phone';
 
 function stopPlayer() {
   token++;
@@ -85,41 +88,50 @@ export function say(text: string, onDone?: () => void, buyer?: BuyerCard) {
   setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true })
     .catch(() => {})
     .then(async () => {
-      if (!natural || !buyer) return robot(clean, onDone);
-      try {
-        const mp3 = await voiceAudio(clean, voiceFor(buyer));
-        if (mine !== token) return onDone?.(); // cut off while loading
-        if (!mp3) {
-          natural = false;
-          return robot(clean, onDone);
-        }
-        let uri: string;
-        if (Platform.OS === 'web') uri = URL.createObjectURL(new Blob([mp3], { type: 'audio/mpeg' }));
-        else {
-          const f = new File(Paths.cache, `buyer-${n++ % 4}.mp3`);
-          if (f.exists) f.delete();
-          f.create();
-          f.writeSync(new Uint8Array(mp3));
-          uri = f.uri;
-        }
-        const p = createAudioPlayer(uri);
-        player = p;
-        let finished = false;
-        const finish = () => {
-          if (finished) return;
-          finished = true;
-          onDone?.();
-        };
-        p.addListener('playbackStatusUpdate', (st) => {
-          if (st.didJustFinish) {
-            finish();
-            if (player === p) stopPlayer();
-          }
-        });
-        p.play();
-      } catch {
-        robot(clean, onDone);
+      if (!buyer || !(await voiceOn())) {
+        voiceMode = 'phone';
+        return robot(clean, onDone);
       }
+      if (mine !== token) return onDone?.(); // cut off while checking
+      const src = voiceSource(clean, voiceFor(buyer));
+      // On the phone, download the MP3 natively first, then play the file.
+      const local =
+        Platform.OS === 'web'
+          ? src
+          : (await File.downloadFileAsync(src.uri, new File(Paths.cache, `buyer-${n++ % 4}.mp3`), { headers: src.headers, idempotent: true }))
+              .uri;
+      if (mine !== token) return onDone?.(); // cut off while loading
+      voiceMode = 'natural';
+      const p = createAudioPlayer(local);
+      player = p;
+      let finished = false;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(guard);
+        onDone?.();
+      };
+      // If the stream never starts, fall back to the phone's voice.
+      let started = false;
+      const guard = setTimeout(() => {
+        if (started || mine !== token) return;
+        if (player === p) stopPlayer();
+        voiceMode = 'phone';
+        finished = true;
+        robot(clean, onDone);
+      }, 8000);
+      p.addListener('playbackStatusUpdate', (st) => {
+        if (st.playing) started = true;
+        if (st.didJustFinish) {
+          finish();
+          if (player === p) stopPlayer();
+        }
+      });
+      p.play();
+    })
+    .catch(() => {
+      voiceMode = 'phone';
+      robot(clean, onDone);
     });
 }
 
@@ -130,7 +142,8 @@ export const hush = () => {
 
 /** Hold-to-talk microphone. start() on press in, finish() on release gives the file. */
 export function useMic() {
-  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  // Mono, 64 kbps: plenty for speech, and a smaller upload.
+  const recorder = useAudioRecorder({ ...RecordingPresets.HIGH_QUALITY, numberOfChannels: 1, bitRate: 64000 });
   const [on, setOn] = useState(false);
   const starting = useRef<Promise<'ok' | 'denied' | 'failed'> | null>(null);
   const startedAt = useRef(0);

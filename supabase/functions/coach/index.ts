@@ -22,7 +22,7 @@ const client = new Anthropic(); // reads ANTHROPIC_API_KEY from the function's s
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
 };
 
 /* ---------- input limits (cost guards) ---------- */
@@ -73,6 +73,7 @@ const VOICES = [
 
 const Req = z.discriminatedUnion('action', [
   z.object({ action: z.literal('speak'), text: str(1200), voice: z.enum(VOICES) }),
+  z.object({ action: z.literal('hear'), audio: str(6_000_000), mime: z.enum(['audio/mp4', 'audio/webm', 'audio/wav']) }),
   z.object({ action: z.literal('buyer'), profile: Profile, drill: Drill, notes: str(1500).optional() }),
   z.object({
     action: z.literal('turn'),
@@ -233,14 +234,17 @@ const reply = (body: unknown, status = 200) =>
 const MAX_AUDIO = 4_000_000; // about two minutes of speech at the app's recording settings
 
 async function hear(req: Request) {
+  return transcribe(await req.arrayBuffer(), req.headers.get('content-type')!);
+}
+
+async function transcribe(audio: ArrayBuffer, mime: string) {
   const key = Deno.env.get('DEEPGRAM_API_KEY');
   if (!key) return reply({ error: 'voice-off' }, 503);
-  const audio = await req.arrayBuffer();
   if (!audio.byteLength) return reply({ error: 'Bad request' }, 400);
   if (audio.byteLength > MAX_AUDIO) return reply({ error: 'too long' }, 413);
   const res = await fetch('https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&language=en', {
     method: 'POST',
-    headers: { Authorization: `Token ${key}`, 'Content-Type': req.headers.get('content-type')! },
+    headers: { Authorization: `Token ${key}`, 'Content-Type': mime },
     body: audio,
   });
   if (res.status === 429) return reply({ error: 'busy' }, 429);
@@ -266,12 +270,24 @@ async function speak(text: string, voice: string) {
     console.error('Deepgram speak error', res.status, await res.text().catch(() => ''));
     return reply({ error: 'upstream' }, 502);
   }
-  return new Response(res.body, { headers: { ...CORS, 'Content-Type': 'audio/mpeg' } });
+  const mp3 = await res.arrayBuffer();
+  return new Response(mp3, {
+    headers: { ...CORS, 'Content-Type': 'audio/mpeg', 'Content-Length': String(mp3.byteLength), 'Cache-Control': 'no-store' },
+  });
 }
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
-  if (req.method !== 'POST') return reply({ error: 'POST only' }, 405);
+  // GET: the phone's audio player streams the buyer's voice straight from here.
+  // ?voicecheck=1 says whether voice is switched on (204) or not (503).
+  if (req.method === 'GET') {
+    const q = new URL(req.url).searchParams;
+    if (q.has('voicecheck')) return Deno.env.get('DEEPGRAM_API_KEY') ? new Response(null, { status: 204, headers: CORS }) : reply({ error: 'voice-off' }, 503);
+    const ok = z.object({ speak: str(1200).min(1), voice: z.enum(VOICES) }).safeParse({ speak: q.get('speak'), voice: q.get('voice') });
+    if (!ok.success) return reply({ error: 'Bad request' }, 400);
+    return speak(ok.data.speak, ok.data.voice);
+  }
+  if (req.method !== 'POST') return reply({ error: 'GET or POST only' }, 405);
 
   // Voice: the app posts the rep's recording as raw audio; Deepgram turns it into text.
   if ((req.headers.get('content-type') ?? '').startsWith('audio/')) return hear(req);
@@ -293,6 +309,12 @@ layer is where the real concern sits: "circumstances", "other people" or "self".
           'low',
         );
         return reply(card);
+      }
+      case 'hear': {
+        const bin = atob(r.audio);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return await transcribe(bytes.buffer, r.mime);
       }
       case 'speak':
         return await speak(r.text, r.voice);

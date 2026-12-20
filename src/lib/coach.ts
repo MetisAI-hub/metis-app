@@ -1,6 +1,9 @@
 // The app's line to the coach. Every call goes to the "coach" Supabase Edge
 // Function, which talks to Claude. Set EXPO_PUBLIC_DEMO=1 to use the scripted
 // demo buyer instead (no network, no cost).
+import { File } from 'expo-file-system';
+import { Platform } from 'react-native';
+
 import { DRILLS, type Drill } from '@/content/drills';
 import { stageByKey } from '@/content/playbook';
 import * as demo from '@/lib/demo';
@@ -101,36 +104,56 @@ export function judgeRedo(profile: Profile, buyer: BuyerCard, buyerLine: string,
 export async function hear(uri: string): Promise<string> {
   if (!live) throw new CoachError('voiceoff');
   const ext = uri.split('?')[0].split('.').pop()?.toLowerCase();
-  const type = ext === 'webm' ? 'audio/webm' : ext === 'wav' ? 'audio/wav' : 'audio/mp4';
+  const mime = ext === 'webm' ? 'audio/webm' : ext === 'wav' ? 'audio/wav' : 'audio/mp4';
+  // Sent as base64 inside JSON: the phone's file and blob plumbing is not
+  // reliable for raw uploads, plain JSON always is.
+  let audio: string;
+  if (Platform.OS === 'web') {
+    const buf = new Uint8Array(await (await fetch(uri)).arrayBuffer());
+    let bin = '';
+    for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+    audio = btoa(bin);
+  } else {
+    audio = await new File(uri).base64();
+  }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 25000);
   let res: Response;
   try {
-    const audio = await (await fetch(uri)).blob();
     res = await fetch(`${URL_}/functions/v1/${FUNCTION}`, {
       method: 'POST',
-      headers: { 'Content-Type': type, apikey: KEY },
-      body: audio,
+      headers: { 'Content-Type': 'application/json', apikey: KEY },
+      body: JSON.stringify({ action: 'hear', audio, mime }),
+      signal: ctrl.signal,
     });
   } catch {
     throw new CoachError('offline');
+  } finally {
+    clearTimeout(timer);
   }
-  // 503: no Deepgram key yet. 400: a coach deployed before voice existed.
-  if (res.status === 503 || res.status === 400) throw new CoachError('voiceoff');
+  if (res.status === 503) throw new CoachError('voiceoff');
   if (res.status === 429) throw new CoachError('busy');
   if (!res.ok) throw new CoachError('server');
   return ((await res.json()) as { text: string }).text;
 }
 
-/** Natural buyer voice (Deepgram Aura-2). Resolves to MP3 bytes, or null if the coach has no voice yet. */
-export async function voiceAudio(text: string, voice: string): Promise<ArrayBuffer | null> {
-  if (!live) return null;
-  const res = await fetch(`${URL_}/functions/v1/${FUNCTION}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', apikey: KEY },
-    body: JSON.stringify({ action: 'speak', text, voice }),
-  });
-  if (res.status === 503 || res.status === 400) return null;
-  if (!res.ok) throw new CoachError('server');
-  return res.arrayBuffer();
+/** Is the natural voice switched on at the coach? Asked once per app session. */
+let voiceOk: Promise<boolean> | null = null;
+export function voiceOn(): Promise<boolean> {
+  if (!live) return Promise.resolve(false);
+  voiceOk ??= fetch(`${URL_}/functions/v1/${FUNCTION}?voicecheck=1&apikey=${KEY}`, { headers: { apikey: KEY } })
+    .then((r) => r.status === 204)
+    .catch(() => {
+      voiceOk = null; // try again next line
+      return false;
+    });
+  return voiceOk;
+}
+
+/** Address the audio player streams a buyer line from (Deepgram Aura-2, via the coach). */
+export function voiceSource(text: string, voice: string) {
+  const q = `speak=${encodeURIComponent(text)}&voice=${voice}&apikey=${KEY}`;
+  return { uri: `${URL_}/functions/v1/${FUNCTION}?${q}`, headers: { apikey: KEY } };
 }
 
 export const errorText = (e: unknown) =>
