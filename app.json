@@ -44,13 +44,25 @@
           "microphonePermission": "Metis uses the microphone so you can talk to the practice buyer, like a real call."
         }
       ],
-      "@sentry/react-native",
+      [
+        "@sentry/react-native",
+        {
+          "organization": "metis-d3",
+          "project": "metis-app"
+        }
+      ],
       "expo-localization"
     ],
     "scheme": "metis",
     "backgroundColor": "#0A0A0A",
     "experiments": {
       "typedRoutes": true
+    },
+    "owner": "metisaisales",
+    "extra": {
+      "eas": {
+        "projectId": "2c2ab08c-b09a-4b4d-9bb1-486a63cd2495"
+      }
     }
   }
 }
