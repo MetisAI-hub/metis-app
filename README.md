@@ -47,8 +47,9 @@ Sign-in and profiles in Supabase (and account deletion), per-user daily round li
 
 ## Talking in the ring
 
-The buyer speaks with the phone's own voice (expo-speech, no cost). The rep holds
-the mic button; the recording goes to the coach function, which sends it to
-Deepgram (Nova-3) and returns the text. Add `DEEPGRAM_API_KEY` to the Supabase
-Edge Function secrets and redeploy the function. Without the key the app tells
-the rep to type instead.
+The buyer speaks with a natural Deepgram Aura-2 voice (one per buyer, Australian
+first), fetched through the coach's `speak` action. The rep holds the mic button;
+the recording goes to the coach, which sends it to Deepgram (Nova-3) and returns
+the text. Both need `DEEPGRAM_API_KEY` in the Supabase Edge Function secrets and
+the function redeployed. Without the key the buyer falls back to the phone's own
+voice and the rep is switched to typing.

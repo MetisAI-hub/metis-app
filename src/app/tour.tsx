@@ -89,9 +89,9 @@ const pages = (): Page[] => [
   {
     label: 'THE RING',
     head: ['It is a call.', 'Talk.'],
-    body: 'The buyer picks up and speaks out loud. You answer. There is no countdown: the call ends when the buyer ends it, like a real one. Tap END ROUND to stop and get scored any time.',
+    body: 'The buyer picks up and speaks out loud, each with their own voice. You answer out loud. There is no countdown: the call ends when the buyer ends it, like a real one. Tap END ROUND to stop and get scored any time.',
     points: [
-      'For now, answer by typing or with the mic on your keyboard. Hold-to-talk switches on with the voice upgrade.',
+      'Hold the round mic while you talk, let go to send. Pressing it cuts the buyer off, like a real call. Or tap TYPE.',
       'From your corner: a hint from the method, changing each turn.',
       'BUYER VOICE turns the spoken buyer on or off.',
     ],

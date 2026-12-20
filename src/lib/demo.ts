@@ -22,6 +22,7 @@ export async function makeBuyer(p: Profile, _d: Drill): Promise<BuyerCard> {
     deadline: 'Budget closes end of March',
     decision_group: 'The finance director signs off',
     tactic: 'Flinches at the first price',
+    voice: 'feminine',
   };
 }
 
