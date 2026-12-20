@@ -110,6 +110,7 @@ export default function Onboarding() {
           {live ? (
             <>
               <Label style={{ marginTop: space.xl }}>{`ACCOUNT / ${email ?? ''}`.toUpperCase()}</Label>
+              <Button kind="ghost" title="Metis membership" onPress={() => router.push('/paywall')} />
               <Button kind="ghost" title="Sign out" disabled={busy} onPress={leave} />
               <Button
                 kind="ghost"

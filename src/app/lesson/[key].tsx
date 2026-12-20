@@ -12,6 +12,7 @@ import { Body, Button, Card, Head, Label } from '@/components/ui';
 import { DRILLS } from '@/content/drills';
 import { LESSONS, lessonByKey } from '@/content/lessons';
 import { stageByKey } from '@/content/playbook';
+import { track } from '@/lib/observe';
 import { useStore } from '@/lib/store';
 import { color, font, radius, space } from '@/theme';
 
@@ -33,8 +34,10 @@ export default function LessonScreen() {
   const canNext = !onCheck || picked[checkIdx] != null;
   const rights = lesson.checks.filter((c, i) => picked[i] != null && c.options[picked[i]].right).length;
 
-  const finish = () =>
+  const finish = () => {
+    track('lesson_done', { lesson: lesson.key, right: rights, of: lesson.checks.length });
     update((s) => ({ ...s, lessons: { ...(s.lessons ?? {}), [lesson.key]: Date.now() } }));
+  };
 
   const next = () => {
     if (last) return;
