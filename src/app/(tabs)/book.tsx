@@ -36,10 +36,8 @@ export default function Book() {
             onPress={() => router.push(`/stage/${s.key}`)}
             style={({ pressed }) => [st.row, pressed && { opacity: 0.7 }]}>
             <View style={{ flex: 1 }}>
-              <Label>
-                {i + 1} / {s.name}
-              </Label>
-              <Head size="md">{s.greek}</Head>
+              <Label>Stage {i + 1}</Label>
+              <Head size="md">{s.name}</Head>
             </View>
             <Label>{v ?? '--'}</Label>
             <Label hot>›</Label>

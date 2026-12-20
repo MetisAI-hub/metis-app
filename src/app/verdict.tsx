@@ -135,9 +135,7 @@ export default function VerdictScreen() {
         return (
           <View key={k} style={{ marginTop: space.md }}>
             <View style={s.row}>
-              <Body>
-                {st.greek} / {st.name}
-              </Body>
+              <Body>{st.name}</Body>
               <Label hot={t}>{t ? `TARGET ${n}` : n}</Label>
             </View>
             <Ticks n={n} target={t} />
@@ -251,7 +249,7 @@ export default function VerdictScreen() {
 
 const s = StyleSheet.create({
   scoreRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginTop: space.sm },
-  score: { fontFamily: font.head, fontSize: 104, lineHeight: 110, color: color.bone },
+  score: { fontFamily: font.head, fontSize: 96, marginVertical: -12, color: color.bone },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   hidden: {
     flexDirection: 'row',

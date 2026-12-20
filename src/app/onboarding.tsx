@@ -32,11 +32,12 @@ export default function Onboarding() {
   return (
     <Screen>
       <Label>METIS / CORNER SETUP</Label>
+      {/* One Text per line so the lines sit tight without clipping Anton on iPhone. */}
       <Head size="hero" style={{ marginTop: space.sm }}>
-        {editing ? 'Your\n' : 'Get in\n'}
-        <Head size="hero" style={{ color: color.blaze }}>
-          {editing ? 'corner.' : 'the corner.'}
-        </Head>
+        {editing ? 'Your' : 'Get in'}
+      </Head>
+      <Head size="hero" style={{ color: color.blaze, marginTop: -26 }}>
+        {editing ? 'corner.' : 'the corner.'}
       </Head>
       <Body dim style={{ marginTop: space.md }}>
         Five answers. Metis builds every buyer, verdict and drill around them.

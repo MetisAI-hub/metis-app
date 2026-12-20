@@ -23,10 +23,10 @@ export default function StageChapter() {
         <Label>‹ BACK</Label>
       </Pressable>
       <Label style={{ marginTop: space.lg }}>
-        STAGE {i + 1} OF 7 / {s.name}
+        STAGE {i + 1} OF 7
       </Label>
       <Head size="xl" style={{ marginTop: space.xs }}>
-        {s.greek}
+        {s.name}
       </Head>
       {v != null ? (
         <View style={{ marginTop: space.sm }}>

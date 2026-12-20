@@ -77,5 +77,5 @@ const s = StyleSheet.create({
   wrap: { width: '100%', maxWidth: 360, aspectRatio: 1, alignSelf: 'center', marginTop: 8 },
   mid: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
   label: { fontFamily: font.mono, fontSize: 12, color: color.dim, letterSpacing: 0.6 },
-  big: { fontFamily: font.head, fontSize: 80, lineHeight: 88, color: color.bone },
+  big: { fontFamily: font.head, fontSize: 72, marginVertical: -8, color: color.bone },
 });
