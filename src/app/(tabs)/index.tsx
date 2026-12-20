@@ -8,7 +8,8 @@ import { Screen } from '@/components/screen';
 import { Body, Button, Head, Label } from '@/components/ui';
 import { drillById, FOES } from '@/content/drills';
 import { PRINCIPLES, STAGES, stageByKey } from '@/content/playbook';
-import { formScore, stageScore, todaysDrill, useStore, weakest, type AppState } from '@/lib/store';
+import { formNow, RANKS, titleStatus } from '@/lib/rank';
+import { stageScore, todaysDrill, useStore, weakest, type AppState } from '@/lib/store';
 import { color, font, radius, space } from '@/theme';
 
 const DAY = 864e5;
@@ -40,7 +41,10 @@ function story(state: AppState, form: number | null): { lines: string[]; sub: st
 
 export default function Home() {
   const { state } = useStore();
-  const form = formScore(state);
+  const fn = formNow(state);
+  const form = fn.value;
+  const ts = titleStatus(state);
+  const rank = RANKS[ts.rank];
   const w = weakest(state);
   const today = todaysDrill(state);
   const { lines, sub } = story(state, form);
@@ -120,6 +124,39 @@ export default function Home() {
           ))}
         </View>
       </View>
+
+      {fn.slip > 0 ? (
+        <Body style={{ color: color.blaze, marginTop: space.sm, fontSize: 14 }}>
+          {`Form down ${fn.slip} after ${fn.daysOff} days off. One round stops the slide.`}
+        </Body>
+      ) : null}
+
+      <Pressable onPress={() => router.push('/ranks')} accessibilityRole="button" style={({ pressed }) => [s.card, s.rankCard, pressed && { opacity: 0.8 }]}>
+        <View style={s.rankTop}>
+          <Label>RANK</Label>
+          <Label style={{ color: color.bone }}>{`${ts.rank + 1} OF ${RANKS.length} ›`}</Label>
+        </View>
+        <Text style={s.rankName}>{rank.name}</Text>
+        {ts.top ? (
+          <Body dim>Top of the ladder. Keep your Form up to defend it.</Body>
+        ) : (
+          <>
+            <Body dim>{`Next: ${RANKS[ts.next].name}. Win a title fight to get it.`}</Body>
+            <View style={{ gap: 10, marginTop: space.md }}>
+              <Meter label="ROUNDS" readout={`${Math.min(ts.rounds, ts.req.rounds)} / ${ts.req.rounds}`} value={Math.min(100, Math.round((ts.rounds / ts.req.rounds) * 100))} />
+              <Meter label="FORM" readout={`${ts.form} / ${ts.req.form}`} value={Math.min(100, Math.round((ts.form / ts.req.form) * 100))} target={ts.form < ts.req.form} />
+            </View>
+          </>
+        )}
+      </Pressable>
+      {!ts.top && ts.ready ? (
+        <Button title={`Fight for ${RANKS[ts.next].name}`} onPress={() => router.push({ pathname: '/agon', params: { title: '1' } })} />
+      ) : null}
+      {!ts.top && ts.waitUntil ? (
+        <Body dim style={{ marginTop: space.sm, fontSize: 14 }}>
+          {`Title fight lost. The belt is back on offer in ${Math.max(1, Math.ceil((ts.waitUntil - now) / 3600e3))} hours.`}
+        </Body>
+      ) : null}
 
       <Label style={{ marginTop: space.xl }}>NEXT BOUT / {today.drill.name.toUpperCase()}</Label>
       <Text style={s.vs}>
@@ -224,6 +261,9 @@ const s = StyleSheet.create({
   },
   avatarText: { fontFamily: font.monoBold, fontSize: 11, color: color.bone },
   card: { backgroundColor: color.panel, borderWidth: 1, borderColor: color.line, borderRadius: radius.md, padding: space.lg },
+  rankCard: { marginTop: space.lg },
+  rankTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  rankName: { fontFamily: font.head, fontSize: 44, color: color.blaze, textTransform: 'uppercase', marginTop: space.xs },
   formCard: { flexDirection: 'row', alignItems: 'center', gap: space.lg, marginTop: space.xl },
   vs: { fontFamily: font.head, fontSize: 34, color: color.bone, textTransform: 'uppercase', marginTop: space.xs },
   work: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md, borderTopWidth: 1, borderTopColor: color.line },

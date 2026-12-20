@@ -45,6 +45,7 @@ function Gate() {
       <Stack.Screen name="ring" options={{ gestureEnabled: false, animation: 'slide_from_bottom' }} />
       <Stack.Screen name="verdict" options={{ gestureEnabled: false }} />
       <Stack.Screen name="stage/[key]" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="ranks" options={{ animation: 'slide_from_right' }} />
     </Stack>
   );
 }

@@ -13,6 +13,7 @@ import { DIFFICULTIES, drillById, type DrillId } from '@/content/drills';
 import { stageByKey, type StageKey } from '@/content/playbook';
 import { errorText, judgeRedo, scoreRound } from '@/lib/coach';
 import { useRound } from '@/lib/round';
+import { RANKS, TITLE } from '@/lib/rank';
 import { blend, useStore } from '@/lib/store';
 import type { RedoResult, Verdict } from '@/lib/types';
 import { color, font, space } from '@/theme';
@@ -50,9 +51,16 @@ export default function VerdictScreen() {
           const hit = res.stages.find((x) => x.key === k);
           if (hit) scores[k] = blend(scores[k], clamp(hit.score));
         }
+        // A title fight: win it and the rank goes up for good.
+        const t = round.title;
+        const won = t != null && clamp(res.score) >= TITLE[t - 1].bar;
         return {
           ...s,
           scores,
+          rounds: Math.max(s.rounds ?? 0, s.history.length) + 1,
+          ...(t != null
+            ? { rank: won ? Math.max(s.rank ?? 0, t) : s.rank, lastTitle: { at: Date.now(), rank: t, score: clamp(res.score), won } }
+            : {}),
           plan: res.plan || s.plan,
           next: { id: next as DrillId, why: res.next_why || 'Set by your last round.' },
           history: [
@@ -159,6 +167,33 @@ export default function VerdictScreen() {
       <View style={{ flexDirection: 'row', marginTop: space.sm }}>
         <Tag>{`${v.process} · ${v.outcome}`.toUpperCase()}</Tag>
       </View>
+
+      {round.title != null ? (
+        clamp(v.score) >= TITLE[round.title - 1].bar ? (
+          <View style={[s.title, { borderColor: color.blaze }]}>
+            <Label hot>TITLE FIGHT / WON</Label>
+            <Head size="md" style={{ marginTop: space.sm }}>
+              New rank
+            </Head>
+            <Head size="hero" style={{ color: color.blaze, marginTop: -18 }}>
+              {RANKS[round.title].name}
+            </Head>
+            <Body dim style={{ marginTop: space.xs }}>
+              {RANKS[round.title].line} Nobody takes it off you.
+            </Body>
+          </View>
+        ) : (
+          <View style={s.title}>
+            <Label>TITLE FIGHT / NOT THIS TIME</Label>
+            <Body big strong style={{ marginTop: space.sm }}>
+              {`${RANKS[round.title].name} needs ${TITLE[round.title - 1].bar}. You scored ${clamp(v.score)}.`}
+            </Body>
+            <Body dim style={{ marginTop: space.xs }}>
+              Work the fixes below. The belt is there again tomorrow.
+            </Body>
+          </View>
+        )
+      ) : null}
 
       <Label style={{ marginTop: space.xl }}>YOUR BEST LINE</Label>
       <Text style={[s.best, { fontSize: v.strength.quote.length < 60 ? 30 : v.strength.quote.length < 120 ? 24 : 19 }]}>
@@ -267,6 +302,7 @@ export default function VerdictScreen() {
 }
 
 const s = StyleSheet.create({
+  title: { marginTop: space.lg, borderWidth: 1, borderColor: color.line, borderRadius: 12, padding: space.lg, backgroundColor: color.panel },
   scoreCard: {
     flexDirection: 'row',
     alignItems: 'center',

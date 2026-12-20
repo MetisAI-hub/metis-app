@@ -12,6 +12,7 @@ import { DIFFICULTIES, DRILLS, drillById, FOES, type DrillId } from '@/content/d
 import { stageByKey } from '@/content/playbook';
 import { errorText, live, makeBuyer } from '@/lib/coach';
 import { useRound } from '@/lib/round';
+import { RANKS, TITLE, TITLE_DRILL, titleStatus } from '@/lib/rank';
 import { todaysDrill, useStore } from '@/lib/store';
 import { color, font, radius, space } from '@/theme';
 
@@ -20,7 +21,7 @@ const TICKS = 36;
 export default function Agon() {
   const { state } = useStore();
   const { setRound } = useRound();
-  const params = useLocalSearchParams<{ drill?: string }>();
+  const params = useLocalSearchParams<{ drill?: string; title?: string }>();
   const [pick, setPick] = useState<DrillId>(todaysDrill(state).drill.id);
   const [diff, setDiff] = useState<1 | 2 | 3>(1);
   const [notes, setNotes] = useState('');
@@ -31,6 +32,16 @@ export default function Agon() {
     const d = params.drill && drillById(params.drill);
     if (d) setPick(d.id);
   }, [params.drill]);
+
+  // A title fight: the full call at the rank's intensity, only when it is earned.
+  const ts = titleStatus(state);
+  const title = params.title === '1' && !ts.top && ts.ready ? ts.next : null;
+  useEffect(() => {
+    if (title != null) {
+      setPick(TITLE_DRILL);
+      setDiff(TITLE[title - 1].difficulty);
+    }
+  }, [title]);
 
   const drill = drillById(pick)!;
   const mine = state.history.filter((h) => h.drill === pick);
@@ -43,7 +54,7 @@ export default function Agon() {
     setErr('');
     try {
       const buyer = await makeBuyer(state.profile!, drill, pick === 'rehearse' ? notes : undefined);
-      setRound({ drill, difficulty: diff, buyer, log: [], startedAt: Date.now() });
+      setRound({ drill, difficulty: diff, buyer, log: [], startedAt: Date.now(), title: title ?? undefined });
       router.push('/ring');
     } catch (e) {
       setErr(errorText(e));
@@ -62,7 +73,7 @@ export default function Agon() {
 
   return (
     <Screen>
-      <StatusRow status="AGON / FIGHT CARD" dot={false} />
+      <StatusRow status={title != null ? 'AGON / TITLE FIGHT' : 'AGON / FIGHT CARD'} dot={false} />
 
       <View style={{ marginTop: space.lg }}>
         <Head size="hero">
@@ -96,71 +107,82 @@ export default function Agon() {
         </View>
       ) : null}
 
-      <Label style={{ marginTop: space.xl }}>THE FIGHT</Label>
-      <View style={s.chips}>
-        {DRILLS.map((d) => {
-          const on = d.id === pick;
-          return (
-            <Pressable
-              key={d.id}
-              onPress={() => setPick(d.id)}
-              accessibilityRole="button"
-              accessibilityState={{ selected: on }}
-              style={({ pressed }) => [s.chip, on && s.chipOn, pressed && { opacity: 0.75 }]}>
-              <Text style={[s.chipText, on && { color: color.bg }]} numberOfLines={2}>
-                {d.name}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
-      {pick === 'rehearse' ? (
-        <Field
-          label="Notes on tomorrow's real buyer"
-          value={notes}
-          onChange={setNotes}
-          multiline
-          placeholder="Who they are, what they said last time, what you want from the call"
-        />
-      ) : null}
-
-      <View style={[s.between, { marginTop: space.xl }]}>
-        <Label>INTENSITY</Label>
-        <Label style={{ color: color.bone, fontFamily: font.monoBold }}>{DIFFICULTIES[diff - 1].name.toUpperCase()}</Label>
-      </View>
-      <View style={s.intensity}>
-        <View style={s.ticks} pointerEvents="none">
-          {Array.from({ length: TICKS }, (_, i) => (
-            <View key={i} style={[s.tick, i < fill && { backgroundColor: color.bone }, i === fill && s.marker]} />
-          ))}
+      {title != null ? (
+        <View style={s.titleCard}>
+          <Label hot>TITLE FIGHT / FOR {RANKS[title].name.toUpperCase()}</Label>
+          <Body big strong style={{ marginTop: space.sm }}>
+            {`The full call at ${DIFFICULTIES[diff - 1].name} intensity. Score ${TITLE[title - 1].bar} or more and the rank is yours for good.`}
+          </Body>
         </View>
-        <View style={StyleSheet.absoluteFill}>
-          <View style={{ flex: 1, flexDirection: 'row' }}>
-            {DIFFICULTIES.map((d) => (
+      ) : (
+        <>
+        <Label style={{ marginTop: space.xl }}>THE FIGHT</Label>
+        <View style={s.chips}>
+          {DRILLS.map((d) => {
+            const on = d.id === pick;
+            return (
               <Pressable
                 key={d.id}
-                onPress={() => setDiff(d.id as 1 | 2 | 3)}
+                onPress={() => setPick(d.id)}
                 accessibilityRole="button"
-                accessibilityLabel={d.name}
-                style={{ flex: 1 }}
-              />
+                accessibilityState={{ selected: on }}
+                style={({ pressed }) => [s.chip, on && s.chipOn, pressed && { opacity: 0.75 }]}>
+                <Text style={[s.chipText, on && { color: color.bg }]} numberOfLines={2}>
+                  {d.name}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {pick === 'rehearse' ? (
+          <Field
+            label="Notes on tomorrow's real buyer"
+            value={notes}
+            onChange={setNotes}
+            multiline
+            placeholder="Who they are, what they said last time, what you want from the call"
+          />
+        ) : null}
+
+        <View style={[s.between, { marginTop: space.xl }]}>
+          <Label>INTENSITY</Label>
+          <Label style={{ color: color.bone, fontFamily: font.monoBold }}>{DIFFICULTIES[diff - 1].name.toUpperCase()}</Label>
+        </View>
+        <View style={s.intensity}>
+          <View style={s.ticks} pointerEvents="none">
+            {Array.from({ length: TICKS }, (_, i) => (
+              <View key={i} style={[s.tick, i < fill && { backgroundColor: color.bone }, i === fill && s.marker]} />
             ))}
           </View>
+          <View style={StyleSheet.absoluteFill}>
+            <View style={{ flex: 1, flexDirection: 'row' }}>
+              {DIFFICULTIES.map((d) => (
+                <Pressable
+                  key={d.id}
+                  onPress={() => setDiff(d.id as 1 | 2 | 3)}
+                  accessibilityRole="button"
+                  accessibilityLabel={d.name}
+                  style={{ flex: 1 }}
+                />
+              ))}
+            </View>
+          </View>
         </View>
-      </View>
-      <View style={s.between}>
-        {DIFFICULTIES.map((d) => (
-          <Pressable key={d.id} onPress={() => setDiff(d.id as 1 | 2 | 3)} hitSlop={8}>
-            <Label hot={d.id === diff}>{d.name.toUpperCase()}</Label>
-          </Pressable>
-        ))}
-      </View>
-      <Body dim style={{ marginTop: space.sm, fontSize: 14 }}>
-        {DIFFICULTIES[diff - 1].hint}
-      </Body>
+        <View style={s.between}>
+          {DIFFICULTIES.map((d) => (
+            <Pressable key={d.id} onPress={() => setDiff(d.id as 1 | 2 | 3)} hitSlop={8}>
+              <Label hot={d.id === diff}>{d.name.toUpperCase()}</Label>
+            </Pressable>
+          ))}
+        </View>
+        <Body dim style={{ marginTop: space.sm, fontSize: 14 }}>
+          {DIFFICULTIES[diff - 1].hint}
+        </Body>
+        </>
+      )}
 
-      <Button title={busy ? 'Building your buyer…' : 'Ring the bell'} disabled={busy} onPress={start} />
+      <Button title={busy ? 'Building your buyer…' : title != null ? 'Fight for the title' : 'Ring the bell'} disabled={busy} onPress={start} />
       {err ? <Body style={{ color: color.blaze, marginTop: space.sm }}>{err}</Body> : null}
       <View style={{ height: space.xl }} />
     </Screen>
@@ -168,6 +190,7 @@ export default function Agon() {
 }
 
 const s = StyleSheet.create({
+  titleCard: { marginTop: space.xl, borderWidth: 1, borderColor: color.blaze, borderRadius: radius.md, padding: space.lg, backgroundColor: color.panel },
   row: { flexDirection: 'row', justifyContent: 'space-between', gap: space.lg, paddingVertical: 12, borderTopWidth: 1, borderTopColor: color.line },
   rowK: { fontFamily: font.mono, fontSize: 11, letterSpacing: 2, color: color.dim },
   rowV: { flex: 1, textAlign: 'right', fontFamily: font.bodyMid, fontSize: 14, color: color.bone },
