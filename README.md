@@ -44,3 +44,11 @@ Set a monthly spend cap and a 50% alert in the Claude Console before real users 
 ## Next build steps
 
 Sign-in and profiles in Supabase (and account deletion), per-user daily round limits in the coach, voice rounds (Deepgram), the Ladder and reminders, RevenueCat paywall, then TestFlight / Play closed beta.
+
+## Talking in the ring
+
+The buyer speaks with the phone's own voice (expo-speech, no cost). The rep holds
+the mic button; the recording goes to the coach function, which sends it to
+Deepgram (Nova-3) and returns the text. Add `DEEPGRAM_API_KEY` to the Supabase
+Edge Function secrets and redeploy the function. Without the key the app tells
+the rep to type instead.

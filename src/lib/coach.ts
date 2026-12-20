@@ -18,7 +18,7 @@ const FUNCTION = process.env.EXPO_PUBLIC_COACH_FUNCTION ?? 'super-action';
 export const live = process.env.EXPO_PUBLIC_DEMO !== '1' && Boolean(URL_ && KEY);
 
 export class CoachError extends Error {
-  constructor(public kind: 'refused' | 'busy' | 'offline' | 'server') {
+  constructor(public kind: 'refused' | 'busy' | 'offline' | 'server' | 'voiceoff') {
     super(kind);
   }
 }
@@ -93,6 +93,28 @@ export function judgeRedo(profile: Profile, buyer: BuyerCard, buyerLine: string,
   return call({ action: 'redo', profile: wireProfile(profile), buyer, buyerLine, attempt });
 }
 
+/** Turn the rep's recording into text (Deepgram, via the coach). */
+export async function hear(uri: string): Promise<string> {
+  if (!live) throw new CoachError('voiceoff');
+  const ext = uri.split('?')[0].split('.').pop()?.toLowerCase();
+  const type = ext === 'webm' ? 'audio/webm' : ext === 'wav' ? 'audio/wav' : 'audio/mp4';
+  let res: Response;
+  try {
+    const audio = await (await fetch(uri)).blob();
+    res = await fetch(`${URL_}/functions/v1/${FUNCTION}`, {
+      method: 'POST',
+      headers: { 'Content-Type': type, apikey: KEY },
+      body: audio,
+    });
+  } catch {
+    throw new CoachError('offline');
+  }
+  if (res.status === 503) throw new CoachError('voiceoff');
+  if (res.status === 429) throw new CoachError('busy');
+  if (!res.ok) throw new CoachError('server');
+  return ((await res.json()) as { text: string }).text;
+}
+
 export const errorText = (e: unknown) =>
   e instanceof CoachError
     ? {
@@ -100,5 +122,6 @@ export const errorText = (e: unknown) =>
         busy: 'The coach is flat out. Give it ten seconds and go again.',
         offline: 'No signal. Check your connection and go again.',
         server: 'Line dropped. Go again.',
+        voiceoff: 'Talking is not switched on yet. Tap "Type instead" for now.',
       }[e.kind]
     : 'Line dropped. Go again.';
