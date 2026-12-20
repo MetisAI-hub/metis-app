@@ -12,6 +12,9 @@ import type { BuyerCard, Line, RedoResult, Verdict } from '@/lib/types';
 const URL_ = process.env.EXPO_PUBLIC_SUPABASE_URL ?? 'https://fvupwucjbtljsvpsrufu.supabase.co';
 const KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? 'sb_publishable_bIL0YAMdWraAc0uiyHMofA_pTo5e_ds';
 
+// Supabase gave the deployed coach the slug "super-action"; the code is supabase/functions/coach.
+const FUNCTION = process.env.EXPO_PUBLIC_COACH_FUNCTION ?? 'super-action';
+
 export const live = process.env.EXPO_PUBLIC_DEMO !== '1' && Boolean(URL_ && KEY);
 
 export class CoachError extends Error {
@@ -23,7 +26,7 @@ export class CoachError extends Error {
 async function call<T>(body: object): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`${URL_}/functions/v1/coach`, {
+    res = await fetch(`${URL_}/functions/v1/${FUNCTION}`, {
       method: 'POST',
       // Publishable keys are not JWTs, so they go in the apikey header only.
       headers: { 'Content-Type': 'application/json', apikey: KEY },
