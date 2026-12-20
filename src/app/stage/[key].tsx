@@ -6,6 +6,7 @@ import { Pressable, View } from 'react-native';
 import { Meter } from '@/components/meter';
 import { Screen } from '@/components/screen';
 import { Body, Button, Card, Head, Label, Quote, Tag } from '@/components/ui';
+import { lessonByKey } from '@/content/lessons';
 import { STAGES, type StageKey } from '@/content/playbook';
 import { drillFor, stageScore, useStore } from '@/lib/store';
 import { color, space } from '@/theme';
@@ -35,6 +36,11 @@ export default function StageChapter() {
       <View style={{ marginTop: space.md }}>
         <Meter label="YOUR SCORE" value={v} target={v != null && v < 50} />
       </View>
+
+      <Button
+        title={state.lessons?.[s.key] ? 'Take the lesson again' : `Take the lesson, ${lessonByKey(s.key)?.minutes ?? 4} min`}
+        onPress={() => router.push(`/lesson/${s.key}`)}
+      />
 
       <Card hot>
         <Label hot>THE GOAL</Label>
@@ -73,6 +79,7 @@ export default function StageChapter() {
         </Card>
       ) : (
         <Button
+          kind="ghost"
           title={`Drill it: ${drill.name}`}
           onPress={() => router.navigate({ pathname: '/agon', params: { drill: drill.id } })}
         />

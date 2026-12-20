@@ -7,7 +7,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { StatusRow } from '@/components/meter';
 
 import { Screen } from '@/components/screen';
-import { Body, Head, Label } from '@/components/ui';
+import { Body, Button, Head, Label } from '@/components/ui';
+import { LESSONS } from '@/content/lessons';
 import { MINDSET, NEVER, PRINCIPLES, STAGES } from '@/content/playbook';
 import { stageScore, useStore } from '@/lib/store';
 import { color, font, space } from '@/theme';
@@ -30,6 +31,53 @@ export default function Book() {
         Seven stages, twenty-two principles, the inner game and the lines Metis never crosses. Every buyer and every
         verdict in Agon is judged against this.
       </Body>
+
+      <Section>The lessons</Section>
+      {(() => {
+        const done = LESSONS.filter((l) => state.lessons?.[l.key]).length;
+        const nextL = LESSONS.find((l) => !state.lessons?.[l.key]);
+        return (
+          <>
+            <View style={st.lessonHead}>
+              <Body dim style={{ flex: 1, fontSize: 15 }}>
+                One short lesson per stage, then a drill to use it.
+              </Body>
+              <Label hot>{done} OF {LESSONS.length} DONE</Label>
+            </View>
+            <View style={st.lessonBar}>
+              {LESSONS.map((l) => (
+                <View key={l.key} style={[st.lessonSeg, state.lessons?.[l.key] ? { backgroundColor: color.blaze } : null]} />
+              ))}
+            </View>
+            {LESSONS.map((l, i) => {
+              const s = STAGES.find((x) => x.key === l.key)!;
+              const fin = !!state.lessons?.[l.key];
+              return (
+                <Pressable
+                  key={l.key}
+                  accessibilityRole="button"
+                  onPress={() => router.push(`/lesson/${l.key}`)}
+                  style={({ pressed }) => [st.row, pressed && { opacity: 0.7 }]}>
+                  <Text style={st.n}>{String(i + 1).padStart(2, '0')}</Text>
+                  <View style={{ flex: 1 }}>
+                    <Body strong>{l.title.join(' ')}</Body>
+                    <Label style={{ marginTop: 4, fontSize: 10.5 }}>
+                      {s.name.toUpperCase()} / {l.minutes} MIN
+                    </Label>
+                  </View>
+                  {fin ? <Label style={{ color: color.ok }}>DONE</Label> : <Label hot>›</Label>}
+                </Pressable>
+              );
+            })}
+            {nextL ? (
+              <Button
+                title={`Next lesson: ${STAGES.find((x) => x.key === nextL.key)!.name}`}
+                onPress={() => router.push(`/lesson/${nextL.key}`)}
+              />
+            ) : null}
+          </>
+        );
+      })()}
 
       <Section>The method</Section>
       {STAGES.map((s, i) => {
@@ -147,6 +195,9 @@ const st = StyleSheet.create({
     borderTopColor: color.line,
     paddingVertical: space.md,
   },
+  lessonHead: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  lessonBar: { flexDirection: 'row', gap: 4, marginTop: space.sm, marginBottom: space.sm },
+  lessonSeg: { flex: 1, height: 4, borderRadius: 2, backgroundColor: color.line },
   fold: { borderTopWidth: 1, borderTopColor: color.line },
   foldHead: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 52 },
   never: { flexDirection: 'row', gap: space.md, paddingVertical: space.sm, borderTopWidth: 1, borderTopColor: color.line },

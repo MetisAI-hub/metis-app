@@ -35,6 +35,8 @@ export type AppState = {
   /** Tester account: every title fight is open and the rank can be set by hand.
    *  Only switched on from the Supabase SQL editor, never from inside the app. */
   tester?: boolean;
+  /** Playbook lessons finished: stage key to when. */
+  lessons?: Partial<Record<StageKey, number>>;
 };
 
 const EMPTY: AppState = { profile: null, scores: {}, history: [], plan: '', next: null, redos: [] };
