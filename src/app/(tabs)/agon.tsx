@@ -13,6 +13,8 @@ import { stageByKey } from '@/content/playbook';
 import { errorText, live, makeBuyer } from '@/lib/coach';
 import { useRound } from '@/lib/round';
 import { RANKS, TITLE, TITLE_DRILL, titleStatus } from '@/lib/rank';
+import { track } from '@/lib/observe';
+import { useMembership } from '@/lib/purchases';
 import { todaysDrill, useStore } from '@/lib/store';
 import { color, font, radius, space } from '@/theme';
 
@@ -34,6 +36,7 @@ export default function Agon() {
   }, [params.drill]);
 
   // A title fight: the full call at the rank's intensity, only when it is earned.
+  const membership = useMembership();
   const ts = titleStatus(state);
   const title = params.title === '1' && !ts.top && ts.ready ? ts.next : null;
   useEffect(() => {
@@ -50,11 +53,16 @@ export default function Agon() {
   const foeLines = foe.length > 1 ? [foe.slice(0, -1).join(' '), foe.at(-1)!] : foe;
 
   const start = async () => {
+    if (!membership.active) {
+      router.push('/paywall');
+      return;
+    }
     setBusy(true);
     setErr('');
     try {
       const buyer = await makeBuyer(state.profile!, drill, pick === 'rehearse' ? notes : undefined);
       setRound({ drill, difficulty: diff, buyer, log: [], startedAt: Date.now(), title: title ?? undefined });
+      track('round_started', { drill: drill.id, difficulty: diff, title: title != null });
       router.push('/ring');
     } catch (e) {
       setErr(errorText(e));

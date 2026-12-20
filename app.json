@@ -40,7 +40,9 @@
         {
           "microphonePermission": "Metis uses the microphone so you can talk to the practice buyer, like a real call."
         }
-      ]
+      ],
+      "@sentry/react-native",
+      "expo-localization"
     ],
     "scheme": "metis",
     "backgroundColor": "#0A0A0A",

@@ -3,7 +3,7 @@
 // drill straight into Agon. Finishing it marks the lesson done.
 import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -12,6 +12,7 @@ import { Body, Button, Card, Head, Label } from '@/components/ui';
 import { DRILLS } from '@/content/drills';
 import { LESSONS, lessonByKey } from '@/content/lessons';
 import { stageByKey } from '@/content/playbook';
+import { track } from '@/lib/observe';
 import { useStore } from '@/lib/store';
 import { color, font, radius, space } from '@/theme';
 
@@ -21,20 +22,34 @@ export default function LessonScreen() {
   const stage = stageByKey(lesson.key);
   const drill = DRILLS.find((d) => d.id === lesson.drill) ?? DRILLS[0];
   const { update } = useStore();
+  // Answers in a new order every time the lesson opens, so the right one is never in a set spot.
+  const checks = useMemo(
+    () =>
+      lesson.checks.map((c) => ({
+        ...c,
+        options: c.options
+          .map((o) => ({ o, r: Math.random() }))
+          .sort((a, b) => a.r - b.r)
+          .map((x) => x.o),
+      })),
+    [lesson],
+  );
   const inset = useSafeAreaInsets();
 
   // Pages: idea, why, weak vs strong, steps, one per check, then the cue.
-  const total = 4 + lesson.checks.length + 1;
+  const total = 4 + checks.length + 1;
   const [page, setPage] = useState(0);
   const [picked, setPicked] = useState<Record<number, number>>({});
   const checkIdx = page - 4;
-  const onCheck = checkIdx >= 0 && checkIdx < lesson.checks.length;
+  const onCheck = checkIdx >= 0 && checkIdx < checks.length;
   const last = page === total - 1;
   const canNext = !onCheck || picked[checkIdx] != null;
-  const rights = lesson.checks.filter((c, i) => picked[i] != null && c.options[picked[i]].right).length;
+  const rights = checks.filter((c, i) => picked[i] != null && c.options[picked[i]].right).length;
 
-  const finish = () =>
+  const finish = () => {
+    track('lesson_done', { lesson: lesson.key, right: rights, of: checks.length });
     update((s) => ({ ...s, lessons: { ...(s.lessons ?? {}), [lesson.key]: Date.now() } }));
+  };
 
   const next = () => {
     if (last) return;
@@ -169,12 +184,12 @@ export default function LessonScreen() {
       {onCheck ? (
         <CheckPage
           n={checkIdx + 1}
-          of={lesson.checks.length}
-          check={lesson.checks[checkIdx]}
+          of={checks.length}
+          check={checks[checkIdx]}
           picked={picked[checkIdx]}
           onPick={(o) => {
             if (picked[checkIdx] != null) return;
-            const right = !!lesson.checks[checkIdx].options[o].right;
+            const right = !!checks[checkIdx].options[o].right;
             (right
               ? Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
               : Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning)
@@ -187,7 +202,7 @@ export default function LessonScreen() {
       {last ? (
         <>
           <Label hot style={{ marginTop: space.xl }}>
-            LESSON DONE / {rights} OF {lesson.checks.length} RIGHT
+            LESSON DONE / {rights} OF {checks.length} RIGHT
           </Label>
           <View style={{ marginTop: space.sm }}>
             <Head size="xl">Now do it</Head>

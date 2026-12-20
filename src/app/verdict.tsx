@@ -14,6 +14,7 @@ import { stageByKey, type StageKey } from '@/content/playbook';
 import { errorText, judgeRedo, scoreRound } from '@/lib/coach';
 import { useRound } from '@/lib/round';
 import { RANKS, TITLE } from '@/lib/rank';
+import { track } from '@/lib/observe';
 import { blend, useStore } from '@/lib/store';
 import type { RedoResult, Verdict } from '@/lib/types';
 import { color, font, space } from '@/theme';
@@ -45,6 +46,8 @@ export default function VerdictScreen() {
       const res: Verdict = await scoreRound(state.profile!, round.drill, round.difficulty, round.buyer, round.log);
       setRound((r) => (r ? { ...r, verdict: res } : r));
       const next = drillById(res.next_drill)?.id ?? round.drill.id;
+      track('round_finished', { drill: round.drill.id, score: clamp(res.score), minutes: Math.round((Date.now() - round.startedAt) / 6e4) });
+      if (round.title != null) track('title_fight', { rank: round.title, score: clamp(res.score), won: clamp(res.score) >= TITLE[round.title - 1].bar });
       update((s) => {
         const scores = { ...s.scores };
         for (const k of round.drill.stages) {

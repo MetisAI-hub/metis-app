@@ -9,6 +9,8 @@ import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { SignIn } from '@/components/sign-in';
+import { identify, withCrashReports } from '@/lib/observe';
+import { PurchasesProvider } from '@/lib/purchases';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import { RoundProvider } from '@/lib/round';
 import { StoreProvider, useStore } from '@/lib/store';
@@ -33,6 +35,9 @@ function Gate() {
   const signedOut = live && auth.ready && !auth.session;
   const loaded = fonts && auth.ready && (signedOut || ready);
   useEffect(() => {
+    identify(auth.userId ?? null);
+  }, [auth.userId]);
+  useEffect(() => {
     if (loaded) SplashScreen.hideAsync().catch(() => {});
   }, [loaded]);
   if (!loaded) return null;
@@ -46,22 +51,27 @@ function Gate() {
       <Stack.Screen name="verdict" options={{ gestureEnabled: false }} />
       <Stack.Screen name="stage/[key]" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen name="lesson/[key]" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="paywall" options={{ animation: 'slide_from_bottom' }} />
       <Stack.Screen name="ranks" options={{ animation: 'slide_from_right' }} />
     </Stack>
   );
 }
 
-export default function RootLayout() {
+function RootLayout() {
   return (
     <SafeAreaProvider style={{ backgroundColor: color.bg }}>
       <StatusBar style="light" />
       <AuthProvider>
         <StoreProvider>
-          <RoundProvider>
-            <Gate />
-          </RoundProvider>
+          <PurchasesProvider>
+            <RoundProvider>
+              <Gate />
+            </RoundProvider>
+          </PurchasesProvider>
         </StoreProvider>
       </AuthProvider>
     </SafeAreaProvider>
   );
 }
+
+export default withCrashReports(RootLayout);
