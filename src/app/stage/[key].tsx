@@ -3,8 +3,9 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { Pressable, View } from 'react-native';
 
+import { Meter } from '@/components/meter';
 import { Screen } from '@/components/screen';
-import { Body, Button, Card, Head, Label, Quote, Tag, Ticks } from '@/components/ui';
+import { Body, Button, Card, Head, Label, Quote, Tag } from '@/components/ui';
 import { STAGES, type StageKey } from '@/content/playbook';
 import { drillFor, stageScore, useStore } from '@/lib/store';
 import { color, space } from '@/theme';
@@ -23,17 +24,17 @@ export default function StageChapter() {
         <Label>‹ BACK</Label>
       </Pressable>
       <Label style={{ marginTop: space.lg }}>
-        STAGE {i + 1} OF 7
+        BOOK / STAGE {i + 1} OF 7
       </Label>
-      <Head size="xl" style={{ marginTop: space.xs }}>
+      <Head size="hero" style={{ marginTop: space.sm }}>
         {s.name}
+        <Head size="hero" style={{ color: color.blaze }}>
+          .
+        </Head>
       </Head>
-      {v != null ? (
-        <View style={{ marginTop: space.sm }}>
-          <Label>YOUR SCORE {v}</Label>
-          <Ticks n={v} target={v < 50} />
-        </View>
-      ) : null}
+      <View style={{ marginTop: space.md }}>
+        <Meter label="YOUR SCORE" value={v} target={v != null && v < 50} />
+      </View>
 
       <Card hot>
         <Label hot>THE GOAL</Label>

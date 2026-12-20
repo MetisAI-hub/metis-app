@@ -2,13 +2,15 @@
 // Metis never crosses. Everything else in the app coaches from this.
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { StatusRow } from '@/components/meter';
 
 import { Screen } from '@/components/screen';
 import { Body, Head, Label } from '@/components/ui';
 import { MINDSET, NEVER, PRINCIPLES, STAGES } from '@/content/playbook';
 import { stageScore, useStore } from '@/lib/store';
-import { color, space } from '@/theme';
+import { color, font, space } from '@/theme';
 
 export default function Book() {
   const { state } = useStore();
@@ -17,9 +19,12 @@ export default function Book() {
 
   return (
     <Screen>
-      <Label>METIS PLAYBOOK</Label>
-      <Head size="hero" style={{ marginTop: space.sm }}>
-        The book<Head size="hero" style={{ color: color.blaze }}>.</Head>
+      <StatusRow status="BOOK / 7 STAGES" dot={false} />
+      <Head size="hero" style={{ marginTop: space.lg }}>
+        Know the
+      </Head>
+      <Head size="hero" style={{ marginTop: -26, color: color.blaze }}>
+        game.
       </Head>
       <Body style={{ marginTop: space.md }}>
         Seven stages, twenty-two principles, the inner game and the lines Metis never crosses. Every buyer and every
@@ -35,12 +40,21 @@ export default function Book() {
             accessibilityRole="button"
             onPress={() => router.push(`/stage/${s.key}`)}
             style={({ pressed }) => [st.row, pressed && { opacity: 0.7 }]}>
+            <Text style={st.n}>{String(i + 1).padStart(2, '0')}</Text>
             <View style={{ flex: 1 }}>
-              <Label>Stage {i + 1}</Label>
               <Head size="md">{s.name}</Head>
+              <Body dim style={{ fontSize: 13, lineHeight: 18, marginTop: 4 }} numberOfLines={1}>
+                {s.goal}
+              </Body>
             </View>
-            <Label>{v ?? '--'}</Label>
-            <Label hot>›</Label>
+            <View style={{ width: 64, gap: 4, alignItems: 'flex-end' }}>
+              <Label style={{ fontSize: 10.5, color: v == null ? color.dim : color.bone }}>{v ?? '--'}</Label>
+              <View style={st.mini}>
+                {Array.from({ length: 10 }, (_, j) => (
+                  <View key={j} style={[st.miniTick, v != null && j < Math.round(v / 10) && { backgroundColor: v < 50 ? color.blaze : color.bone }]} />
+                ))}
+              </View>
+            </View>
           </Pressable>
         );
       })}
@@ -118,6 +132,9 @@ function Fold({
 }
 
 const st = StyleSheet.create({
+  n: { fontFamily: font.mono, fontSize: 11, color: color.dim, width: 22 },
+  mini: { flexDirection: 'row', gap: 2, height: 10, width: 64 },
+  miniTick: { flex: 1, borderRadius: 1, backgroundColor: '#3A3835' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

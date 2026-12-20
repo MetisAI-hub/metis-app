@@ -6,8 +6,9 @@ import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Field } from '@/components/field';
+import { MiniDial, Meter, StatusRow } from '@/components/meter';
 import { Screen } from '@/components/screen';
-import { Body, Button, Card, Head, Label, Quote, Tag, Ticks } from '@/components/ui';
+import { Body, Button, Card, Head, Label, Quote, Tag } from '@/components/ui';
 import { DIFFICULTIES, drillById, type DrillId } from '@/content/drills';
 import { stageByKey, type StageKey } from '@/content/playbook';
 import { errorText, judgeRedo, scoreRound } from '@/lib/coach';
@@ -116,38 +117,56 @@ export default function VerdictScreen() {
   }
 
   const nextDrill = drillById(v.next_drill) ?? round.drill;
+  // Headline in short stacked lines, the last word in orange.
+  const lines: string[] = [];
+  for (const w of v.headline.replace(/[.!]+$/, '').concat('.').split(' ')) {
+    const cur = lines.at(-1);
+    if (cur && (cur + ' ' + w).length <= 13) lines[lines.length - 1] = cur + ' ' + w;
+    else lines.push(w);
+  }
 
   return (
     <Screen>
-      <Label>{meta}</Label>
-      <Head size="lg" style={{ marginTop: space.md }}>
-        {v.headline}
-      </Head>
-      <View style={s.scoreRow}>
-        <Text style={s.score}>{clamp(v.score)}</Text>
+      <StatusRow status="AGON / RESULT" dot={false} />
+      <View style={{ marginTop: space.lg }}>
+        {lines.map((l, i) => (
+          <Head key={l + i} size="xl" style={i > 0 ? { marginTop: -14 } : undefined}>
+            {i === lines.length - 1 ? (
+              <>
+                {l.split(' ').slice(0, -1).join(' ')}
+                {l.includes(' ') ? ' ' : ''}
+                <Head size="xl" style={{ color: color.blaze }}>
+                  {l.split(' ').at(-1)}
+                </Head>
+              </>
+            ) : (
+              l
+            )}
+          </Head>
+        ))}
+      </View>
+      <Label style={{ marginTop: space.md }}>{meta.toUpperCase()}</Label>
+
+      <View style={s.scoreCard}>
+        <MiniDial value={clamp(v.score)} label="ROUND" />
+        <View style={{ flex: 1, gap: 12 }}>
+          {round.drill.stages.map((k: StageKey) => {
+            const n = clamp(v.stages.find((x) => x.key === k)?.score);
+            return <Meter key={k} label={stageByKey(k).name.toUpperCase()} value={n} target={n < 50} />;
+          })}
+        </View>
+      </View>
+      <View style={{ flexDirection: 'row', marginTop: space.sm }}>
         <Tag>{`${v.process} · ${v.outcome}`.toUpperCase()}</Tag>
       </View>
 
-      {round.drill.stages.map((k: StageKey) => {
-        const st = stageByKey(k);
-        const n = clamp(v.stages.find((x) => x.key === k)?.score);
-        const t = n < 50;
-        return (
-          <View key={k} style={{ marginTop: space.md }}>
-            <View style={s.row}>
-              <Body>{st.name}</Body>
-              <Label hot={t}>{t ? `TARGET ${n}` : n}</Label>
-            </View>
-            <Ticks n={n} target={t} />
-          </View>
-        );
-      })}
-
-      <Card>
-        <Label>STRENGTH</Label>
-        <Quote>{v.strength.quote}</Quote>
-        <Body>{v.strength.why}</Body>
-      </Card>
+      <Label style={{ marginTop: space.xl }}>YOUR BEST LINE</Label>
+      <Text style={[s.best, { fontSize: v.strength.quote.length < 60 ? 30 : v.strength.quote.length < 120 ? 24 : 19 }]}>
+        “{v.strength.quote}”
+      </Text>
+      <Body dim style={{ marginTop: space.sm }}>
+        {v.strength.why}
+      </Body>
 
       {v.fixes.map((f, i) => (
         <Card key={i}>
@@ -229,7 +248,7 @@ export default function VerdictScreen() {
       </Card>
 
       <Button
-        title="Next round"
+        title="Go again"
         onPress={() => {
           setRound(null);
           router.replace({ pathname: '/agon', params: { drill: nextDrill.id } });
@@ -248,6 +267,18 @@ export default function VerdictScreen() {
 }
 
 const s = StyleSheet.create({
+  scoreCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.lg,
+    marginTop: space.xl,
+    backgroundColor: color.panel,
+    borderWidth: 1,
+    borderColor: color.line,
+    borderRadius: 6,
+    padding: space.lg,
+  },
+  best: { fontFamily: font.head, color: color.bone, textTransform: 'uppercase', marginTop: space.sm },
   scoreRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginTop: space.sm },
   score: { fontFamily: font.head, fontSize: 96, marginVertical: -12, color: color.bone },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
