@@ -75,6 +75,10 @@ Handles are checked on the server before they go on the board (`ladder_handle_ok
 
 Camps are monthly and need no server setup. The camp themes, the month's work and the score to win are in `src/lib/camp.ts`.
 
+## Opponents
+
+On the fight card a rep can pick an opponent: a buyer type with its own way of fighting (The Talker, The Clock, The Skeptic, The Vault, The Shark, The Expert). Score 70 or more to beat one; the best score against each is kept in `state.beaten`. Harder opponents open with rank (a tester account has them all). The names, lines and ranks are in `src/content/opponents.ts`. The words that shape the buyer are in the coach (`PERSONAS` in `supabase/functions/coach/index.ts`), so redeploy the coach after pulling this change; with an older coach the pick is ignored and a normal buyer turns up. Title fights, camp fights and "Rehearse tomorrow's call" take no opponent.
+
 ## Tester accounts
 
 A tester account has every title fight open and can set its own rank on the Ranks page. Turn it on in the Supabase SQL editor (put in the tester's email):

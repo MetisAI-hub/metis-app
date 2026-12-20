@@ -41,6 +41,8 @@ export type AppState = {
   camps?: Record<string, CampRecord>;
   /** The handle this rep shows on the Ladder, once they have joined. */
   handle?: string;
+  /** Opponents fought: the best score against each, by opponent id. 70 or more beats them. */
+  beaten?: Record<string, { best: number; at: number }>;
 };
 
 export type CampRecord = { rounds: number; best: number; fight?: { at: number; score: number; won: boolean } };

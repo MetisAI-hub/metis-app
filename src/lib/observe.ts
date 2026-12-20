@@ -38,6 +38,7 @@ export type Event =
   | 'lesson_done'
   | 'ladder_joined'
   | 'camp_fight'
+  | 'opponent_beaten'
   | 'paywall_viewed'
   | 'subscribed';
 

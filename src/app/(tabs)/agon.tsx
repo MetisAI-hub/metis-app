@@ -1,5 +1,6 @@
-// Agon fight card: pick the fight and the intensity, then Metis builds a buyer
-// who is hiding a target, a walk-away, an alternative and a deadline.
+// Agon fight card: pick the fight, the opponent and the intensity, then Metis
+// builds a buyer who is hiding a target, a walk-away, an alternative and a deadline.
+// An opponent is a buyer type with its own way of fighting; ranks open the harder ones.
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -9,11 +10,12 @@ import { StatusRow } from '@/components/meter';
 import { Screen } from '@/components/screen';
 import { Body, Button, Head, Label } from '@/components/ui';
 import { DIFFICULTIES, DRILLS, drillById, FOES, type DrillId } from '@/content/drills';
+import { OPPONENT_BAR, OPPONENTS, opponentById, type OpponentId } from '@/content/opponents';
 import { stageByKey } from '@/content/playbook';
 import { errorText, live, makeBuyer } from '@/lib/coach';
 import { CAMP_BAR, campDifficulty, campStatus } from '@/lib/camp';
 import { useRound } from '@/lib/round';
-import { RANKS, TITLE, TITLE_DRILL, titleStatus } from '@/lib/rank';
+import { rankOf, RANKS, TITLE, TITLE_DRILL, titleStatus } from '@/lib/rank';
 import { track } from '@/lib/observe';
 import { useMembership } from '@/lib/purchases';
 import { todaysDrill, useStore } from '@/lib/store';
@@ -27,6 +29,7 @@ export default function Agon() {
   const params = useLocalSearchParams<{ drill?: string; title?: string; camp?: string }>();
   const [pick, setPick] = useState<DrillId>(todaysDrill(state).drill.id);
   const [diff, setDiff] = useState<1 | 2 | 3>(1);
+  const [opp, setOpp] = useState<OpponentId | null>(null);
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -63,7 +66,12 @@ export default function Agon() {
   const drill = drillById(pick)!;
   const mine = state.history.filter((h) => h.drill === pick);
   const best = mine.length ? Math.max(...mine.map((h) => h.score)) : null;
-  const foe = FOES[pick].split(' ');
+  // Title fights, camp fights and tomorrow's real buyer take no opponent.
+  const rank = rankOf(state);
+  const open = (o: (typeof OPPONENTS)[number]) => state.tester || rank >= o.rank;
+  const picked = title == null && !camp && pick !== 'rehearse' ? opponentById(opp) : undefined;
+  const opponent = picked && open(picked) ? picked : undefined;
+  const foe = (opponent ? opponent.name : FOES[pick]).split(' ');
   const foeLines = foe.length > 1 ? [foe.slice(0, -1).join(' '), foe.at(-1)!] : foe;
 
   const start = async () => {
@@ -74,9 +82,9 @@ export default function Agon() {
     setBusy(true);
     setErr('');
     try {
-      const buyer = await makeBuyer(state.profile!, drill, pick === 'rehearse' ? notes : undefined);
-      setRound({ drill, difficulty: diff, buyer, log: [], startedAt: Date.now(), title: title ?? undefined, camp: camp?.key });
-      track('round_started', { drill: drill.id, difficulty: diff, title: title != null, camp: camp != null });
+      const buyer = await makeBuyer(state.profile!, drill, pick === 'rehearse' ? notes : undefined, opponent?.id);
+      setRound({ drill, difficulty: diff, buyer, log: [], startedAt: Date.now(), title: title ?? undefined, camp: camp?.key, opponent: opponent?.id });
+      track('round_started', { drill: drill.id, difficulty: diff, title: title != null, camp: camp != null, opponent: opponent?.id ?? 'any' });
       router.push('/ring');
     } catch (e) {
       setErr(errorText(e));
@@ -108,7 +116,7 @@ export default function Agon() {
         ))}
       </View>
       <Body dim style={{ marginTop: space.md }}>
-        {drill.pitch}
+        {opponent ? opponent.hint : drill.pitch}
       </Body>
 
       <View style={{ marginTop: space.lg }}>
@@ -172,6 +180,51 @@ export default function Agon() {
             multiline
             placeholder="Who they are, what they said last time, what you want from the call"
           />
+        ) : null}
+
+        {pick !== 'rehearse' ? (
+          <>
+            <View style={[s.between, { marginTop: space.xl }]}>
+              <Label>THE OPPONENT</Label>
+              <Label>{`${OPPONENTS.filter((o) => (state.beaten?.[o.id]?.best ?? 0) >= OPPONENT_BAR).length} OF ${OPPONENTS.length} BEATEN`}</Label>
+            </View>
+            <View style={{ marginTop: space.sm }}>
+              <Pressable
+                onPress={() => setOpp(null)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: !opponent }}
+                style={({ pressed }) => [s.opp, !opponent && s.oppOn, pressed && { opacity: 0.75 }]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.oppName}>Anyone</Text>
+                  <Text style={s.oppLine}>A buyer built from your corner.</Text>
+                </View>
+              </Pressable>
+              {OPPONENTS.map((o) => {
+                const on = opponent?.id === o.id;
+                const can = open(o);
+                const best = state.beaten?.[o.id]?.best;
+                const won = (best ?? 0) >= OPPONENT_BAR;
+                return (
+                  <Pressable
+                    key={o.id}
+                    disabled={!can}
+                    onPress={() => setOpp(o.id)}
+                    accessibilityRole="button"
+                    accessibilityLabel={o.name}
+                    accessibilityState={{ selected: on, disabled: !can }}
+                    style={({ pressed }) => [s.opp, on && s.oppOn, !can && { opacity: 0.45 }, pressed && { opacity: 0.75 }]}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={s.oppName}>{o.name}</Text>
+                      <Text style={s.oppLine}>{o.line}</Text>
+                    </View>
+                    <Text style={[s.oppTag, won && { color: color.blaze }]}>
+                      {!can ? `OPENS AT ${RANKS[o.rank].name.toUpperCase()}` : won ? `BEATEN ${best}` : best != null ? `BEST ${best}` : 'NOT FOUGHT'}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </>
         ) : null}
 
         <View style={[s.between, { marginTop: space.xl }]}>
@@ -242,6 +295,23 @@ const s = StyleSheet.create({
   chipOn: { backgroundColor: color.bone, borderColor: color.bone, borderBottomColor: '#B8B4AA' },
   chipText: { fontFamily: font.monoBold, fontSize: 11, letterSpacing: 1, color: color.bone, textTransform: 'uppercase' },
   between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  opp: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    minHeight: 56,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    marginBottom: 6,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: color.line,
+    backgroundColor: color.panel,
+  },
+  oppOn: { borderColor: color.bone },
+  oppName: { fontFamily: font.bodyMid, fontSize: 15, color: color.bone },
+  oppLine: { fontFamily: font.body, fontSize: 13, color: color.dim, marginTop: 2 },
+  oppTag: { fontFamily: font.mono, fontSize: 10, letterSpacing: 1.5, color: color.dim },
   intensity: { height: 28, justifyContent: 'center', marginVertical: space.sm },
   ticks: { flexDirection: 'row', gap: 3, height: 16, alignItems: 'center' },
   tick: { flex: 1, height: 16, borderRadius: 1, backgroundColor: '#3A3835' },

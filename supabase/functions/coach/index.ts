@@ -75,6 +75,29 @@ const BuyerCard = z.object({
 });
 const Difficulty = z.union([z.literal(1), z.literal(2), z.literal(3)]);
 
+// Opponents: buyer types the rep can pick on the fight card. The phone sends only
+// the id; the words that shape the buyer live here, so nothing typed on a phone
+// can reach the prompt. Firm and difficult, never rude.
+const PERSONAS = {
+  talker:
+    'The Talker. Warm, chatty and easily sidetracked. Enjoys the conversation, tells small stories, agrees pleasantly with most things and avoids committing to anything specific. Commits only when the seller politely brings them back and asks for one small, dated next step.',
+  clock:
+    'The Clock. Extremely short on time and says so at the start. Cuts off long answers and will end the call if the first minute is wasted. A sharp reason for calling and one good question earns more time.',
+  skeptic:
+    'The Skeptic. Was burned by a similar purchase before and doubts every claim. Asks "how do you know?" and wants proof. Softens only when the seller asks what went wrong last time and stops making claims.',
+  vault:
+    'The Vault. Gives short, flat answers and volunteers nothing. Opens up only to specific follow-up questions that reuse their own words; generic questions get generic answers.',
+  shark:
+    'The Shark. A hard, professional negotiator. Raises price early, flinches at the first number, asks for a discount, mentions a cheaper option and then goes quiet. Respects a seller who holds their price with a reason and trades instead of giving.',
+  expert:
+    'The Expert. Knows this kind of product well, uses the right terms, corrects loose claims and tests the seller with one pointed question. Respects honesty ("I don\'t know, I\'ll find out") and good questions about their own situation; bluffing loses them.',
+} as const;
+const Persona = z.enum(Object.keys(PERSONAS) as [keyof typeof PERSONAS, ...(keyof typeof PERSONAS)[]]);
+// The card as the phone sends it back: the buyer Claude built, plus the opponent picked.
+const BuyerIn = BuyerCard.extend({ persona: Persona.optional() });
+const personaLine = (b: { persona?: keyof typeof PERSONAS }) =>
+  b.persona ? `\nYour type, which shapes how you act for the whole call: ${PERSONAS[b.persona]} Stay civil: difficult, never rude.` : '';
+
 // Deepgram Aura-2 voices the buyer can speak with (Australian and British first).
 const VOICES = [
   'aura-2-theia-en',
@@ -91,13 +114,13 @@ const Req = z.discriminatedUnion('action', [
   z.object({ action: z.literal('speak'), text: str(1200), voice: z.enum(VOICES) }),
   z.object({ action: z.literal('hear'), audio: str(6_000_000), mime: z.enum(['audio/mp4', 'audio/webm', 'audio/wav']) }),
   z.object({ action: z.literal('delete') }),
-  z.object({ action: z.literal('buyer'), profile: Profile, drill: Drill, notes: str(1500).optional() }),
+  z.object({ action: z.literal('buyer'), profile: Profile, drill: Drill, notes: str(1500).optional(), persona: Persona.optional() }),
   z.object({
     action: z.literal('turn'),
     profile: Profile,
     drill: Drill,
     difficulty: Difficulty,
-    buyer: BuyerCard,
+    buyer: BuyerIn,
     log: z.array(Line).max(80),
     // Fast path for spoken rounds: the rep's recording comes with the turn and the
     // buyer's voice goes back with the reply, so one call does hear, think and speak.
@@ -110,14 +133,14 @@ const Req = z.discriminatedUnion('action', [
     profile: Profile,
     drill: Drill,
     difficulty: Difficulty,
-    buyer: BuyerCard,
+    buyer: BuyerIn,
     log: z.array(Line).min(1).max(80),
     drillIds: z.array(str(40)).max(20),
   }),
   z.object({
     action: z.literal('redo'),
     profile: Profile,
-    buyer: BuyerCard,
+    buyer: BuyerIn,
     buyerLine: str(1500),
     attempt: str(1500),
   }),
@@ -163,7 +186,7 @@ function buyerSystem(r: Extract<z.infer<typeof Req>, { action: 'turn' }>) {
   return `You are role-playing a BUYER in a sales practice round. ${who(r.profile)}
 Scenario: ${r.drill.scenario}
 Your hidden card (never state these outright; reveal a piece only when the seller earns it with a good question): ${JSON.stringify(r.buyer)}
-Difficulty sets your knowledge, time and scepticism, never rudeness: ${DIFF[r.difficulty - 1]}
+Difficulty sets your knowledge, time and scepticism, never rudeness: ${DIFF[r.difficulty - 1]}${personaLine(r.buyer)}
 How you behave, like a real person: you warm up to follow-up questions that reuse your words and to a calm, unhurried seller. You close up under pressure, early pitching, long monologues and arguing. You say yes quickly when you mean it; when you mean no, you hedge slowly ("well... I'd have to...") so the seller can learn to hear hesitation. If the seller never surfaces your real concern or takes risk off the table, the most likely ending is doing nothing ("let me think about it"). If they earn it, agree to a concrete, dated next step. Never go below your walk-away.
 Speak like a real person on the phone: 1 to 3 short sentences, no lists, no stage directions, no quotation marks. Never coach the seller. Never mention practice or AI.
 There is no time limit. Let the conversation run as long as a real one would, at a natural pace. End it only when it would really end: ${r.drill.ending}. When your line ends the conversation, put [END] at the very end of that line. Never end it just because a few turns have passed.`;
@@ -211,7 +234,7 @@ function verdictPrompt(r: Extract<z.infer<typeof Req>, { action: 'verdict' }>, n
   const stages = r.drill.stages.map((s) => `${s.key} (${s.name}: ${s.goal} Watch: ${s.watch})`).join('; ');
   return `You are Metis, a blunt but fair sales coach with a corner-man voice: short, direct, never cruel. Score the SELLER in this practice round against the Metis method.
 ${who(r.profile)} Drill: ${r.drill.name}: ${r.drill.scenario} Difficulty: ${DIFF_NAME[r.difficulty - 1]}.
-The buyer's hidden card: ${JSON.stringify(r.buyer)}
+The buyer's hidden card: ${JSON.stringify(r.buyer)}${r.buyer.persona ? `\nThe buyer was asked to play a hard type: ${PERSONAS[r.buyer.persona]} Judge how the seller handled that type.` : ''}
 Transcript:
 ${transcript(r.log)}
 
@@ -433,15 +456,16 @@ Deno.serve(async (req) => {
     switch (r.action) {
       case 'buyer': {
         const notes = r.notes ? `\nThe seller's notes on the real buyer: ${r.notes}` : '';
+        const type = r.persona ? `\nThis buyer is a set type: ${PERSONAS[r.persona]} Make the situation, the real concern and the tactic fit that type.` : '';
         const card = await json(
           BuyerCard,
           `Create a realistic buyer for a sales practice round. ${who(r.profile)}
-Scenario: ${r.drill.scenario}${notes}
+Scenario: ${r.drill.scenario}${notes}${type}
 Make the buyer fit what the seller sells and who they sell to, in Australia. Invent plausible numbers in the right currency and scale for this kind of sale.
 layer is where the real concern sits: "circumstances", "other people" or "self". deadline is any real time pressure, or "none". company is a company name or "household". tactic is one negotiation habit they use. voice is the speaking voice that suits this buyer: "feminine" or "masculine".`,
           'low',
         );
-        return reply(card);
+        return reply(r.persona ? { ...card, persona: r.persona } : card);
       }
       case 'hear':
         return await transcribe(fromBase64(r.audio), r.mime);
