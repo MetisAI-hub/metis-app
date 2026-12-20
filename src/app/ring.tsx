@@ -13,7 +13,7 @@ import { Body, Button, Head, Label } from '@/components/ui';
 import { Wave } from '@/components/wave';
 import { DIFFICULTIES } from '@/content/drills';
 import { stageByKey } from '@/content/playbook';
-import { buyerTurn, CoachError, errorText, hear } from '@/lib/coach';
+import { buyerTurn, canHear, CoachError, errorText, hear } from '@/lib/coach';
 import { useRound } from '@/lib/round';
 import { useStore } from '@/lib/store';
 import type { Line } from '@/lib/types';
@@ -31,7 +31,8 @@ export default function Ring() {
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const opened = useRef(false);
   const mic = useMic();
-  const [typing, setTyping] = useState(false);
+  const [typing, setTyping] = useState(!canHear);
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
   const [voiceOn, setVoiceOn] = useState(true);
   const voiceRef = useRef(true);
   voiceRef.current = voiceOn;
@@ -262,9 +263,10 @@ export default function Ring() {
           {typing ? (
             <View style={s.composer}>
               <TextInput
+                ref={input}
                 value={say}
                 onChangeText={setSay}
-                placeholder="Your move…"
+                placeholder={canHear ? 'Your move…' : 'Type, or tap the mic on your keyboard'}
                 placeholderTextColor={color.dim}
                 multiline
                 editable={!over}
@@ -279,13 +281,16 @@ export default function Ring() {
             <Text style={s.micHint}>{micLabel}</Text>
           )}
           <View style={s.controls}>
-            <Pressable onPress={() => setTyping(!typing)} accessibilityRole="button" style={({ pressed }) => [s.side, pressed && { opacity: 0.7 }]}>
-              <Text style={s.sideText}>{typing ? 'TALK' : 'TYPE'}</Text>
+            <Pressable
+              onPress={() => (canHear ? setTyping(!typing) : setShowLog(!showLog))}
+              accessibilityRole="button"
+              style={({ pressed }) => [s.side, pressed && { opacity: 0.7 }]}>
+              <Text style={s.sideText}>{canHear ? (typing ? 'TALK' : 'TYPE') : showLog ? 'HIDE CALL' : 'SHOW CALL'}</Text>
             </Pressable>
             <Pressable
               onPressIn={typing ? undefined : talkStart}
               onPressOut={typing ? undefined : talkEnd}
-              onPress={typing ? () => setTyping(false) : undefined}
+              onPress={typing ? () => (canHear ? setTyping(false) : input.current?.focus()) : undefined}
               disabled={micOff}
               accessibilityRole="button"
               accessibilityLabel="Hold to talk"
