@@ -1,15 +1,15 @@
-// Ranks and Form. Names avoid the Agon intensities (Contender, Pro, Champion).
+// Ranks and Form (Sean's pick: the sales-floor names).
 // Rank only goes up, and only by winning a title fight. Form is
 // how sharp you are right now: it is built from your stage scores and slips when
 // you stop training.
 import { formScore, type AppState } from '@/lib/store';
 
 export const RANKS = [
-  { name: 'Amateur', line: 'Everyone starts here. Learn the moves, take the hits.' },
-  { name: 'Prospect', line: 'You show up and you can hold a call together.' },
-  { name: 'Challenger', line: 'You win more calls than you lose. People notice.' },
-  { name: 'Headliner', line: 'You beat hard buyers on purpose, not by luck.' },
-  { name: 'Undisputed', line: 'The best on the floor. Now defend it.' },
+  { name: 'Rookie', line: 'Everyone starts here. Learn the moves, take the hits.' },
+  { name: 'Closer', line: 'You show up and you can carry a call to a real next step.' },
+  { name: 'Hunter', line: 'You win more calls than you lose. People notice.' },
+  { name: 'Rainmaker', line: 'You beat hard buyers on purpose, not by luck.' },
+  { name: 'Kingmaker', line: 'The best on the floor. Now defend it.' },
 ] as const;
 
 /** What it takes to fight for the next rank: TITLE[i] earns RANKS[i + 1]. */
