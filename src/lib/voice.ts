@@ -59,7 +59,7 @@ let token = 0;
 let n = 0;
 
 /** What the buyer is speaking with right now, shown small in the ring. */
-export let voiceMode: 'natural' | 'phone' = 'phone';
+export let voiceMode: string = 'phone';
 
 function stopPlayer() {
   token++;
@@ -89,7 +89,7 @@ export function say(text: string, onDone?: () => void, buyer?: BuyerCard) {
     .catch(() => {})
     .then(async () => {
       if (!buyer || !(await voiceOn())) {
-        voiceMode = 'phone';
+        voiceMode = 'phone: voice not on at the coach';
         return robot(clean, onDone);
       }
       if (mine !== token) return onDone?.(); // cut off while checking
@@ -116,7 +116,7 @@ export function say(text: string, onDone?: () => void, buyer?: BuyerCard) {
       const guard = setTimeout(() => {
         if (started || mine !== token) return;
         if (player === p) stopPlayer();
-        voiceMode = 'phone';
+        voiceMode = 'phone: voice did not start';
         finished = true;
         robot(clean, onDone);
       }, 8000);
@@ -129,8 +129,8 @@ export function say(text: string, onDone?: () => void, buyer?: BuyerCard) {
       });
       p.play();
     })
-    .catch(() => {
-      voiceMode = 'phone';
+    .catch((e) => {
+      voiceMode = `phone: ${String((e as Error)?.message ?? e).slice(0, 60)}`;
       robot(clean, onDone);
     });
 }

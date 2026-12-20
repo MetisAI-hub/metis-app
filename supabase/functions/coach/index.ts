@@ -231,6 +231,9 @@ const Redo = z.object({
 const reply = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
 
+// Trimmed: a key pasted with a stray space or line break breaks the request header.
+const dgKey = () => Deno.env.get('DEEPGRAM_API_KEY')?.trim() || '';
+
 const MAX_AUDIO = 4_000_000; // about two minutes of speech at the app's recording settings
 
 async function hear(req: Request) {
@@ -238,7 +241,7 @@ async function hear(req: Request) {
 }
 
 async function transcribe(audio: ArrayBuffer, mime: string) {
-  const key = Deno.env.get('DEEPGRAM_API_KEY');
+  const key = dgKey();
   if (!key) return reply({ error: 'voice-off' }, 503);
   if (!audio.byteLength) return reply({ error: 'Bad request' }, 400);
   if (audio.byteLength > MAX_AUDIO) return reply({ error: 'too long' }, 413);
@@ -250,7 +253,7 @@ async function transcribe(audio: ArrayBuffer, mime: string) {
   if (res.status === 429) return reply({ error: 'busy' }, 429);
   if (!res.ok) {
     console.error('Deepgram error', res.status, await res.text().catch(() => ''));
-    return reply({ error: 'upstream' }, 502);
+    return reply({ error: 'upstream', deepgram: res.status }, 502);
   }
   const out = await res.json();
   const text: string = out?.results?.channels?.[0]?.alternatives?.[0]?.transcript ?? '';
@@ -258,7 +261,7 @@ async function transcribe(audio: ArrayBuffer, mime: string) {
 }
 
 async function speak(text: string, voice: string) {
-  const key = Deno.env.get('DEEPGRAM_API_KEY');
+  const key = dgKey();
   if (!key) return reply({ error: 'voice-off' }, 503);
   const res = await fetch(`https://api.deepgram.com/v1/speak?model=${voice}&encoding=mp3`, {
     method: 'POST',
@@ -268,7 +271,7 @@ async function speak(text: string, voice: string) {
   if (res.status === 429) return reply({ error: 'busy' }, 429);
   if (!res.ok || !res.body) {
     console.error('Deepgram speak error', res.status, await res.text().catch(() => ''));
-    return reply({ error: 'upstream' }, 502);
+    return reply({ error: 'upstream', deepgram: res.status }, 502);
   }
   const mp3 = await res.arrayBuffer();
   return new Response(mp3, {
@@ -282,7 +285,7 @@ Deno.serve(async (req) => {
   // ?voicecheck=1 says whether voice is switched on (204) or not (503).
   if (req.method === 'GET') {
     const q = new URL(req.url).searchParams;
-    if (q.has('voicecheck')) return Deno.env.get('DEEPGRAM_API_KEY') ? new Response(null, { status: 204, headers: CORS }) : reply({ error: 'voice-off' }, 503);
+    if (q.has('voicecheck')) return dgKey() ? new Response(null, { status: 204, headers: CORS }) : reply({ error: 'voice-off' }, 503);
     const ok = z.object({ speak: str(1200).min(1), voice: z.enum(VOICES) }).safeParse({ speak: q.get('speak'), voice: q.get('voice') });
     if (!ok.success) return reply({ error: 'Bad request' }, 400);
     return speak(ok.data.speak, ok.data.voice);
