@@ -20,181 +20,7 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preload" href="fonts/anton.woff2" as="font" type="font/woff2" crossorigin>
-<style>
-@font-face{font-family:Anton;font-weight:400;font-display:swap;src:url(fonts/anton.woff2) format("woff2")}
-@font-face{font-family:Inter;font-weight:100 900;font-display:swap;src:url(fonts/inter.woff2) format("woff2")}
-@font-face{font-family:"JetBrains Mono";font-weight:500;font-display:swap;src:url(fonts/jbmono.woff2) format("woff2")}
-:root{color-scheme:dark;--bg:#0A0A0A;--pn:#141413;--ln:#2B2A27;--bo:#F2EFE6;--mu:#A9A598;--or:#FF6A00;--od:#D94F00}
-*{box-sizing:border-box;min-width:0}
-html{scroll-padding-top:72px;scroll-behavior:smooth}
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
-body{margin:0;background:var(--bg);color:var(--bo);font:17px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
-h1,h2,h3{font-family:Anton,Impact,"Arial Narrow",sans-serif;font-weight:400;text-transform:uppercase;line-height:1;margin:0 0 .35em;letter-spacing:.005em}
-h1{font-size:clamp(52px,8vw,120px);line-height:.92}
-h2{font-size:clamp(40px,6.4vw,88px);line-height:.95}
-h3{font-size:clamp(22px,2.2vw,28px);line-height:1.05}
-p{margin:0 0 1em;max-width:62ch}
-a{color:inherit}
-a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--or);outline-offset:3px}
-.band{padding-block:clamp(56px,8vw,120px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px));position:relative}
-.in{max-width:1240px;margin:0 auto}
-.mu{color:var(--mu)}
-.mono{font:500 13px/1.4 "JetBrains Mono",ui-monospace,monospace}
-.lede{font-size:clamp(18px,1.7vw,22px);max-width:40ch}
-.note{font-size:13px;color:var(--mu)}
-
-/* nav */
-header.top{position:sticky;top:0;z-index:10;background:rgba(10,10,10,.9);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--ln)}
-.bar{max-width:1240px;margin:0 auto;display:flex;align-items:center;gap:24px;padding:12px max(5vw,16px)}
-.logo{display:flex;align-items:center;gap:10px;text-decoration:none;font:400 26px/1 Anton,Impact,sans-serif;letter-spacing:.04em}
-.logo svg{width:34px;height:27px}
-.links{display:flex;gap:22px;margin-left:auto;font-size:15px}
-.links a{text-decoration:none;color:var(--mu)}
-.links a:hover{color:var(--bo)}
-@media(max-width:820px){.links{display:none}}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:48px;padding:0 22px;background:var(--or);color:#0A0A0A;font:600 16px Inter,sans-serif;text-decoration:none;border:0;cursor:pointer}
-.btn:hover{background:#ff8126}
-.btn.sm{min-height:40px;padding:0 16px;font-size:15px;margin-left:auto}
-@media(min-width:821px){.btn.sm{margin-left:0}}
-.ghost{background:transparent;color:var(--bo);border:1px solid var(--ln)}
-.ghost:hover{background:var(--pn)}
-
-/* hero */
-.hero{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:clamp(24px,4vw,64px);align-items:center;padding-top:clamp(40px,6vw,88px)}
-@media(max-width:880px){.hero{grid-template-columns:minmax(0,1fr)}}
-.hero h1 span{display:block}
-.hero h1 .dim{color:var(--mu)}
-.cta{display:flex;flex-wrap:wrap;gap:12px;margin:28px 0 14px}
-.store{display:inline-flex;flex-direction:column;justify-content:center;min-height:52px;padding:6px 18px;border:1px solid var(--ln);background:var(--pn);line-height:1.15}
-.store small{font-size:12px;color:var(--mu)}
-.store b{font-weight:600;font-size:16px}
-.stage{position:relative;display:grid;place-items:center;padding:20px 0}
-.dial{position:absolute;inset:-6% -14% auto;width:128%;max-width:none;pointer-events:none}
-.dial line{stroke-linecap:square}
-#ndl{transform-origin:200px 200px;transform:rotate(-112deg)}
-.go #ndl{transform:rotate(98deg);transition:transform 1.6s cubic-bezier(.2,.9,.25,1) .3s}
-@media(prefers-reduced-motion:reduce){.go #ndl{transition:none}}
-
-/* phone */
-.phone{position:relative;width:min(340px,86vw);aspect-ratio:9/19;background:#000;border:10px solid #1d1c1a;border-radius:46px;box-shadow:0 0 0 1px #3a3833,0 40px 80px -20px rgba(0,0,0,.8),0 0 120px -30px rgba(255,106,0,.35);overflow:hidden;display:flex;flex-direction:column}
-.phone::before{content:"";position:absolute;top:10px;left:50%;translate:-50% 0;width:96px;height:26px;background:#000;border-radius:20px;z-index:3}
-.scr{flex:1;display:flex;flex-direction:column;background:var(--bg);padding:46px 16px 16px;gap:10px;font-size:14px;line-height:1.4}
-.scr .hd{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--ln);padding-bottom:10px}
-.scr .hd b{font:400 20px Anton,Impact,sans-serif;text-transform:uppercase}
-.led{display:inline-block;width:7px;height:7px;background:var(--or);margin-right:6px;box-shadow:0 0 8px var(--or)}
-.msg{max-width:86%;padding:9px 12px;background:var(--pn);border:1px solid var(--ln)}
-.msg.me{align-self:flex-end;background:#1f1e1c}
-.msg i{display:block;font:500 11px "JetBrains Mono",monospace;font-style:normal;color:var(--mu);margin-bottom:3px}
-.verdict{margin-top:auto;background:var(--bo);color:#0A0A0A;padding:14px}
-.verdict .row{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
-.verdict h4{font:400 34px/1 Anton,Impact,sans-serif;margin:0;text-transform:uppercase}
-.verdict .sc{font:400 34px/1 Anton,Impact,sans-serif;color:var(--od)}
-.verdict .t{display:inline-block;background:var(--od);color:#fff;font:500 11px "JetBrains Mono",monospace;padding:2px 6px;margin:6px 0 8px}
-.verdict p{font-size:13px;margin:0 0 6px}
-.verdict q{quotes:none;font-weight:600}
-
-/* orange band */
-.orange{background:var(--or);color:#0A0A0A}
-.orange p{color:#1b1309}
-.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(20px,3vw,48px);margin-top:clamp(28px,4vw,56px);border-top:3px solid #0A0A0A;padding-top:24px}
-@media(max-width:760px){.three{grid-template-columns:minmax(0,1fr)}}
-.three h3{font-size:clamp(28px,3vw,40px)}
-
-/* round */
-.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(28px,5vw,80px);align-items:start}
-@media(max-width:880px){.split{grid-template-columns:minmax(0,1fr)}}
-.steps{list-style:none;margin:28px 0 0;padding:0;border-left:2px solid var(--ln)}
-.steps li{position:relative;padding:0 0 28px 28px}
-.steps li::before{content:"";position:absolute;left:-7px;top:6px;width:12px;height:12px;background:var(--bg);border:2px solid var(--bo)}
-.steps li:last-child{padding-bottom:0}
-.steps li.hot::before{background:var(--or);border-color:var(--or)}
-.steps h3{margin-bottom:.25em}
-.steps p{margin:0;color:var(--mu)}
-.card{background:var(--pn);border:1px solid var(--ln);padding:clamp(20px,3vw,36px)}
-.vbig h4{font:400 clamp(56px,7vw,96px)/.9 Anton,Impact,sans-serif;text-transform:uppercase;margin:0 0 14px}
-.meter{display:flex;gap:3px;margin:8px 0 18px}
-.meter s{flex:1;height:22px;background:var(--ln)}
-.meter s.on{background:var(--bo)}
-.meter s.hot{background:var(--or)}
-.kv{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr);gap:10px 18px;border-top:1px solid var(--ln);padding-top:18px;font-size:16px}
-.kv dt{color:var(--mu);font:500 13px/1.6 "JetBrains Mono",monospace}
-.kv dd{margin:0}
-.kv q{quotes:none;font-weight:600;color:var(--bo)}
-@media(max-width:480px){.kv{grid-template-columns:minmax(0,1fr);gap:4px}.kv dd{margin-bottom:10px}}
-
-/* method */
-.alt{background:var(--pn);border-block:1px solid var(--ln)}
-.track{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;margin-top:40px}
-@media(max-width:980px){.track{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:480px){.track{grid-template-columns:minmax(0,1fr)}}
-.track div{background:var(--bg);padding:18px 16px 20px;border-top:4px solid var(--ln)}
-.track div:nth-child(6){border-top-color:var(--or)}
-.track b{display:block;font:400 26px/1 Anton,Impact,sans-serif;text-transform:uppercase;margin:6px 0 10px}
-.track span{display:block;font-size:14px;color:var(--mu);line-height:1.45}
-.track .mono{color:var(--or)}
-
-/* drills */
-.drills{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:0;margin-top:36px;border-top:1px solid var(--ln)}
-.drills div{padding:20px 20px 20px 0;border-bottom:1px solid var(--ln)}
-.drills b{display:block;font:400 24px/1.05 Anton,Impact,sans-serif;text-transform:uppercase;margin-bottom:6px}
-.drills span{color:var(--mu);font-size:15px}
-
-/* book */
-.prin{list-style:none;padding:0;margin:36px 0 0}
-.prin li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,16em);gap:24px;align-items:baseline;padding:20px 0;border-top:1px solid var(--ln)}
-.prin li:last-child{border-bottom:1px solid var(--ln)}
-.prin q{quotes:none;font:400 clamp(24px,3vw,40px)/1.05 Anton,Impact,sans-serif;text-transform:uppercase}
-.prin span{color:var(--mu);font-size:14px}
-@media(max-width:700px){.prin li{grid-template-columns:minmax(0,1fr);gap:6px}}
-
-/* ladder */
-.board{list-style:none;margin:0;padding:0;font-size:16px}
-.board li{display:grid;grid-template-columns:3em minmax(0,1fr) auto;gap:12px;align-items:center;padding:14px 16px;border-bottom:1px solid var(--ln)}
-.board li b{font:400 24px Anton,Impact,sans-serif}
-.board li.you{background:var(--or);color:#0A0A0A;border-color:var(--or)}
-.board li.you .mono{color:#0A0A0A}
-.board .mono{color:var(--mu)}
-.notes{display:grid;gap:10px;margin-top:28px}
-.notif{display:grid;grid-template-columns:38px minmax(0,1fr);gap:12px;align-items:center;background:rgba(242,239,230,.08);border:1px solid var(--ln);border-radius:18px;padding:12px 14px}
-.notif .ic{width:38px;height:38px;border-radius:9px;background:#000;display:grid;place-items:center;border:1px solid var(--ln)}
-.notif .ic svg{width:26px;height:21px}
-.notif b{display:block;font-weight:600}
-.notif span{font-size:15px;color:var(--mu)}
-
-/* price */
-.scale{margin-top:40px;display:grid;gap:22px}
-.scale .row{display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr);gap:18px;align-items:center}
-@media(max-width:600px){.scale .row{grid-template-columns:minmax(0,1fr);gap:8px}}
-.scale .lab{font:400 clamp(22px,2.4vw,30px)/1 Anton,Impact,sans-serif;text-transform:uppercase}
-.scale .fill{height:clamp(44px,6vw,72px);display:flex;align-items:center;padding:0 16px;font:400 clamp(26px,3vw,40px) Anton,Impact,sans-serif;color:#0A0A0A}
-.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;margin-top:48px}
-@media(max-width:760px){.facts{grid-template-columns:minmax(0,1fr)}}
-.facts div{background:var(--pn);padding:22px}
-.facts b{display:block;font:400 clamp(30px,3.4vw,44px)/1 Anton,Impact,sans-serif;text-transform:uppercase;margin-bottom:8px}
-.facts span{color:var(--mu);font-size:15px}
-
-/* never */
-.never{list-style:none;padding:0;margin:32px 0 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:0 40px}
-.never li{padding:16px 0 16px 34px;border-top:1px solid var(--ln);position:relative}
-.never li::before{content:"";position:absolute;left:0;top:26px;width:18px;height:3px;background:var(--or)}
-
-/* faq */
-details{border-top:1px solid var(--ln)}
-details:last-of-type{border-bottom:1px solid var(--ln)}
-summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;gap:16px;align-items:center;min-height:64px;padding:14px 0;font:400 clamp(22px,2.4vw,30px)/1.1 Anton,Impact,sans-serif;text-transform:uppercase}
-summary::-webkit-details-marker{display:none}
-summary::after{content:"+";font-family:Inter,sans-serif;font-size:28px;color:var(--or);flex:none}
-details[open] summary::after{content:"−"}
-details p{color:var(--mu);padding-bottom:8px}
-
-/* final */
-.final{text-align:left;overflow:hidden}
-.final h2{font-size:clamp(64px,13vw,200px);line-height:.88}
-footer{border-top:1px solid var(--ln);padding:28px max(5vw,16px) 40px;font-size:14px;color:var(--mu)}
-footer .in{display:flex;flex-wrap:wrap;gap:16px 28px;align-items:center}
-footer .logo{font-size:20px;color:var(--bo)}
-footer .logo svg{width:26px;height:21px}
-</style>
+<link rel="stylesheet" href="styles.css">
 </head>
 <body>
 
@@ -213,10 +39,13 @@ footer .logo svg{width:26px;height:21px}
 
 <header class="top">
  <div class="bar">
-  <a class="logo" href="#top" aria-label="Metis home"><svg aria-hidden="true"><use href="#needle"/></svg>METIS</a>
-  <nav class="links" aria-label="Sections">
-   <a href="#round">How it works</a><a href="#method">Method</a><a href="#drills">Drills</a><a href="#book">Playbook</a><a href="#ladder">Ladder</a><a href="#faq">FAQ</a>
+  <a class="logo" href="./" aria-label="Metis home"><svg aria-hidden="true"><use href="#needle"/></svg>METIS</a>
+  <nav class="links" aria-label="Main">
+   <details class="menu"><summary>The app</summary><div class="drop"><a href="how-it-works.html"><b>How it works</b><span>A round in Agon, the verdict and the seven-stage method.</span></a><a href="drills.html"><b>Drills</b><span>Ten drills for every hard moment in a sale.</span></a><a href="playbook.html"><b>Playbook</b><span>The principles behind every line, and what Metis never coaches.</span></a><a href="ladder.html"><b>Ladder</b><span>Rank by training. Your corner man keeps you honest.</span></a></div></details>
+   <a href="index.html#price">Pricing</a>
+   <a href="faq.html">FAQ</a>
   </nav>
+  <details class="menu burger"><summary aria-label="Menu"><i></i></summary><div class="drop"><a href="how-it-works.html"><b>How it works</b><span>A round in Agon, the verdict and the seven-stage method.</span></a><a href="drills.html"><b>Drills</b><span>Ten drills for every hard moment in a sale.</span></a><a href="playbook.html"><b>Playbook</b><span>The principles behind every line, and what Metis never coaches.</span></a><a href="ladder.html"><b>Ladder</b><span>Rank by training. Your corner man keeps you honest.</span></a><a href="index.html#price"><b>Pricing</b><span>A$15 a week. One plan.</span></a><a href="faq.html"><b>FAQ</b><span>Straight answers.</span></a></div></details>
   <a class="btn sm" href="#get">Get Metis</a>
  </div>
 </header>
@@ -230,7 +59,7 @@ footer .logo svg{width:26px;height:21px}
    <p class="lede">Unless you get better than the machine. Metis is the AI sparring partner for salespeople. Spar with a buyer who hides the real objection. Take the verdict. Learn the line that would have held.</p>
    <div class="cta">
     <a class="btn" href="#get">Get Metis</a>
-    <a class="btn ghost" href="#round">See a round</a>
+    <a class="btn ghost" href="how-it-works.html">See a round</a>
    </div>
    <p class="note">A$15 a week. One plan. No free trial. Every industry.</p>
   </div>
@@ -254,7 +83,6 @@ footer .logo svg{width:26px;height:21px}
   </div>
  </div>
 </section>
-
 <section class="band orange">
  <div class="in">
   <h2>The bot can't read the room.<br>Can you?</h2>
@@ -266,81 +94,13 @@ footer .logo svg{width:26px;height:21px}
   </div>
  </div>
 </section>
-
-<section class="band" id="round">
- <div class="in split">
-  <div>
-   <h2>The gym, not the fight.</h2>
-   <p class="lede">Metis Agon puts you in a round with an AI buyer built to behave like a real one. Lose here, so you don't lose there.</p>
-   <ol class="steps">
-    <li><h3>Pick your drill</h3><p>Tell Metis what you sell and who you sell to. It picks the drill your weakest stage needs.</p></li>
-    <li><h3>Spar</h3><p>The buyer holds a hidden target price, a walk-away, an alternative and a deadline. They warm up to good questions and close up under pressure.</p></li>
-    <li><h3>No clock</h3><p>Nobody closes in two minutes. The buyer ends the round the way real buyers do: a deal, a next step, a firm no, or a stall.</p></li>
-    <li class="hot"><h3>Take the verdict</h3><p>A score, your form by stage, the exact line to say instead, what the buyer was hiding, a re-do of the moment you lost them, and tomorrow's drill.</p></li>
-   </ol>
-  </div>
-  <div class="card vbig">
-   <span class="mono mu">Verdict · The objection ladder</span>
-   <h4 style="margin-top:12px">You argued.</h4>
-   <div class="meter" aria-label="Score 64 out of 100" id="meter"></div>
-   <dl class="kv">
-    <dt>Score</dt><dd>64. Target stage: Prove.</dd>
-    <dt>You said</dt><dd>"No, that's not right, our support is actually much better."</dd>
-    <dt>Say instead</dt><dd><q>"That's fair to ask. What happened with support last time?"</q></dd>
-    <dt>They hid</dt><dd>Their last supplier missed a launch. Support was the whole deal.</dd>
-    <dt>Re-do</dt><dd>Replay that moment until it holds.</dd>
-    <dt>Tomorrow</dt><dd>The objection ladder, again. Acknowledge, ask, then answer.</dd>
-   </dl>
-   <p class="note" style="margin:16px 0 0">Example verdicts, written to show the format.</p>
-  </div>
- </div>
-</section>
-
-<section class="band alt" id="method">
+<section class="band" id="explore">
  <div class="in">
-  <h2>Seven stages. One method.</h2>
-  <p class="lede">Every drill, verdict and principle in Metis runs on one method, built from the best sales, psychology and strategy thinking, old and new.</p>
-  <div class="track" id="track"></div>
+  <h2>Inside Metis</h2>
+  <p class="lede">Train in Agon. Learn it in the Playbook. Prove it on the Ladder.</p>
+  <div class="explore"><a href="how-it-works.html"><b>How it works</b><span>A round in Agon, the verdict and the seven-stage method.</span><i>See how it works</i></a><a href="drills.html"><b>Drills</b><span>Ten drills for every hard moment in a sale.</span><i>See drills</i></a><a href="playbook.html"><b>Playbook</b><span>The principles behind every line, and what Metis never coaches.</span><i>See playbook</i></a><a href="ladder.html"><b>Ladder</b><span>Rank by training. Your corner man keeps you honest.</span><i>See ladder</i></a></div>
  </div>
 </section>
-
-<section class="band" id="drills">
- <div class="in">
-  <h2>Ten drills. Every hard moment.</h2>
-  <p class="lede">From the first ten seconds of a cold call to the whole call. Three levels of buyer: Contender, Pro and Champion.</p>
-  <div class="drills" id="drillList"></div>
- </div>
-</section>
-
-<section class="band alt" id="book">
- <div class="in">
-  <h2>Read it in the Book.<br>Drill it in Agon.</h2>
-  <p class="lede">Metis Playbook: seven stages, twenty-two principles and a mindset toolkit. Know why a line works, then make it yours.</p>
-  <ul class="prin" id="prin"></ul>
- </div>
-</section>
-
-<section class="band" id="ladder">
- <div class="in split">
-  <div>
-   <h2>Someone worse than you is practising.</h2>
-   <p class="lede">The Ladder ranks reps by training, not by talk. It's opt-in. Your corner man keeps you honest with blunt reminders you can cap or mute.</p>
-   <div class="notes">
-    <div class="notif"><span class="ic"><svg aria-hidden="true"><use href="#needle"/></svg></span><div><b>Three days off.</b><span>Your rival didn't take them. One round tonight.</span></div></div>
-    <div class="notif"><span class="ic"><svg aria-hidden="true"><use href="#needle"/></svg></span><div><b>You dropped two places.</b><span>Rep 2207 trained this morning.</span></div></div>
-    <div class="notif"><span class="ic"><svg aria-hidden="true"><use href="#needle"/></svg></span><div><b>Big call tomorrow?</b><span>Rehearse it tonight with your real notes.</span></div></div>
-   </div>
-  </div>
-  <div>
-   <div class="card" style="padding:0">
-    <div style="display:flex;justify-content:space-between;padding:16px;border-bottom:1px solid var(--ln)"><b style="font:400 24px Anton,Impact,sans-serif;text-transform:uppercase">The Ladder</b><span class="mono mu">This week · rounds</span></div>
-    <ol class="board" id="board"></ol>
-   </div>
-   <p class="note" style="margin-top:10px">Sample board.</p>
-  </div>
- </div>
-</section>
-
 <section class="band orange" id="price">
  <div class="in">
   <h2>One lost deal costs more than a year of Metis.</h2>
@@ -356,26 +116,10 @@ footer .logo svg{width:26px;height:21px}
   </div>
  </div>
 </section>
-
-<section class="band" id="never">
- <div class="in">
-  <h2>What Metis will never coach.</h2>
-  <p class="lede">Scary is fine. False isn't. Metis trains you to win with true reasons, sharp questions and nerve.</p>
-  <ul class="never" id="neverList"></ul>
- </div>
-</section>
-
-<section class="band alt" id="faq">
- <div class="in split">
-  <div><h2>Questions</h2><p class="lede mu">Straight answers.</p></div>
-  <div id="faqList"></div>
- </div>
-</section>
-
 <section class="band final" id="get">
  <div class="in">
-  <h2>One round<br>tonight.</h2>
-  <p class="lede">Metis is coming to iPhone and Android.</p>
+  <h2>Too good<br>to automate.</h2>
+  <p class="lede">One round tonight. Metis is coming to iPhone and Android.</p>
   <div class="cta">
    <span class="store"><small>Coming soon to the</small><b>App Store</b></span>
    <span class="store"><small>Coming soon on</small><b>Google Play</b></span>
@@ -387,98 +131,13 @@ footer .logo svg{width:26px;height:21px}
 
 <footer>
  <div class="in">
-  <a class="logo" href="#top"><svg aria-hidden="true"><use href="#needle"/></svg>METIS</a>
+  <a class="logo" href="./"><svg aria-hidden="true"><use href="#needle"/></svg>METIS</a>
   <span>© 2026 Metis</span>
   <a href="privacy.html">Privacy</a>
   <span style="margin-left:auto">Metis is a training tool. It doesn't promise results or income.</span>
  </div>
 </footer>
 
-<script>
-{
- const $=id=>document.getElementById(id);
-
- const STAGES=[
-  ['Prepare','Walk in knowing your goal, your walk-away and the worst objection.'],
-  ['Open','Trust and permission to ask questions in the first two minutes.'],
-  ['Diagnose','A clear, costed gap between today and the future they want.'],
-  ['Reframe','Teach them something about their problem they didn\'t know.'],
-  ['Prove','Belief, earned with character, feeling and reasoning.'],
-  ['Agree','A clear, dated commitment both sides feel good about.'],
-  ['Examine','An honest review that turns your weak spot into the next drill.']
- ];
- $('track').innerHTML=STAGES.map((s,i)=>`<div><span class="mono">Stage ${i+1}</span><b>${s[0]}</b><span>${s[1]}</span></div>`).join('');
-
- const DRILLS=[
-  ['The first ten seconds','Cold open. Context and a reason, no "bad time?".'],
-  ['Discovery depth','The real problem is three layers down. Dig.'],
-  ['Happy where they are','"We already have someone." Teach them something.'],
-  ['The objection ladder','Objection after objection. Acknowledge, ask, then answer.'],
-  ['Price and negotiation','"What\'s your best price?" Anchor. Trade. Never give.'],
-  ['Who else decides','Warm, keen, and not the decision maker.'],
-  ['Beat "do nothing"','"Let me think about it." The most common ending in sales.'],
-  ['The care call','A buyer who should be protected, not closed.'],
-  ['Rehearse tomorrow\'s call','Use your notes on the real buyer.'],
-  ['Full call','The whole fight, open to a booked next step.']
- ];
- $('drillList').innerHTML=DRILLS.map(d=>`<div><b>${d[0]}</b><span>${d[1]}</span></div>`).join('');
-
- const PRIN=[
-  ['The buyer buys a change, not a product.','Gap Selling, The Challenger Sale'],
-  ['Diagnose before you prescribe.','Gap Selling, MEDDICC'],
-  ['Hold frame calmly. Whoever needs the deal least controls the room.','Pitch Anything, the Stoics'],
-  ['Never argue in your first sentence.','Blount, Voss, Hormozi'],
-  ['Control the controllable.','The Inner Game of Tennis, Epictetus'],
-  ['Practise out loud every day.','Ericsson']
- ];
- $('prin').innerHTML=PRIN.map(p=>`<li><q>${p[0]}</q><span>Drawn from ${p[1]}</span></li>`).join('');
-
- const BOARD=[['1','Rep 0417','41'],['2','Rep 2207','38'],['3','Rep 1150','35'],['4','You','33'],['5','Rep 0932','29'],['6','Rep 3318','27']];
- $('board').innerHTML=BOARD.map(r=>`<li${r[1]==='You'?' class="you"':''}><b>${r[0]}</b><span>${r[1]}</span><span class="mono">${r[2]}</span></li>`).join('');
-
- const NEVER=[
-  'Invent facts you haven\'t supplied: prices, stock, deadlines, results or rival claims.',
-  'Push false urgency, false scarcity, or keep going after a clear no.',
-  'Work on a buyer\'s vulnerability. It switches to care mode instead.',
-  'Talk a buyer out of reading the contract, taking advice or a cooling-off right.',
-  'Claim to read a buyer\'s emotions, stress or honesty.',
-  'Teach debunked tricks: "7% is words", eye-movement tells, power posing.',
-  'Hide that AI is involved.'
- ];
- $('neverList').innerHTML=NEVER.map(n=>`<li>${n}</li>`).join('');
-
- const FAQ=[
-  ['Who is Metis for?','Anyone paid to persuade: real estate, cars, software, solar, recruitment, insurance, retail, door to door. Sales is sales. Metis asks what you sell and who you sell to, and builds every buyer around that.'],
-  ['Is the buyer scripted?','No. The AI buyer has a hidden card: a target price, a walk-away, an alternative and a deadline. They reveal pieces only when you earn it with a good question, the way real buyers do.'],
-  ['How long is a round?','As long as a real conversation. There is no countdown. The buyer ends the round with a deal, a next step, a firm no or a stall.'],
-  ['Does it replace my manager or coach?','It gives you the reps your manager doesn\'t have time for. Practise every day, then take the verdicts to your one-on-ones.'],
-  ['How much does it cost?','A$15 a week in Australia, billed weekly through the App Store or Google Play. One plan with everything in it. No tiers and no free trial. Cancel any time.'],
-  ['Where is it available?','Metis launches on iPhone and Android, starting in Australia, then the US, the UK and Europe.']
- ];
- $('faqList').innerHTML=FAQ.map((f,i)=>`<details id="q${i}"${i===0?' open':''}><summary>${f[0]}</summary><p>${f[1]}</p></details>`).join('');
-
- // verdict meter: 64 of 100 in 20 cells
- $('meter').innerHTML=Array.from({length:20},(_,i)=>`<s class="${i<13?'on':''}${i===12?' hot':''}"></s>`).join('');
-
- // big dial behind the phone
- const NS='http://www.w3.org/2000/svg',dial=$('dial'),cx=200,cy=200,R=190,r1=168,r2=150;
- let h='';
- const n=41;
- for(let i=0;i<n;i++){
-  const a=(-200+i*(220/(n-1)))*Math.PI/180,big=i%5===0,hot=i>=n-9;
-  const ri=big?r2:r1;
-  h+=`<line x1="${(cx+R*Math.cos(a)).toFixed(1)}" y1="${(cy+R*Math.sin(a)).toFixed(1)}" x2="${(cx+ri*Math.cos(a)).toFixed(1)}" y2="${(cy+ri*Math.sin(a)).toFixed(1)}" stroke="${hot?'#FF6A00':'#3a3833'}" stroke-width="${big?5:3}"/>`;
- }
- h+=`<g id="ndl"><line x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy-178}" stroke="#FF6A00" stroke-width="6" stroke-linecap="square"/></g>`;
- dial.innerHTML=h;
- requestAnimationFrame(()=>requestAnimationFrame(()=>document.body.classList.add('go')));
-
- // round clock counts up, like the app
- let t=401;
- if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
-  setInterval(()=>{t++;$('clk').textContent=String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0')},1000);
- }
-}
-</script>
+<script src="site.js"></script>
 </body>
 </html>
