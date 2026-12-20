@@ -26,6 +26,12 @@ export type AppState = {
   redos: number[];
   /** Has seen the walkthrough. */
   toured?: boolean;
+  /** Rank index (see lib/rank). Only goes up, by winning a title fight. */
+  rank?: number;
+  /** Total rounds fought, all time. */
+  rounds?: number;
+  /** The last title fight. */
+  lastTitle?: { at: number; rank: number; score: number; won: boolean };
 };
 
 const EMPTY: AppState = { profile: null, scores: {}, history: [], plan: '', next: null, redos: [] };

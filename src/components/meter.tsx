@@ -59,7 +59,20 @@ export function MiniDial({ value, label = 'FORM', size = 132 }: { value: number 
 }
 
 /** Label and number over a strip of ticks. Orange marker and number when it is the target. */
-export function Meter({ label, value, target, count = 24 }: { label: string; value: number | null; target?: boolean; count?: number }) {
+export function Meter({
+  label,
+  value,
+  target,
+  count = 24,
+  readout,
+}: {
+  label: string;
+  value: number | null;
+  target?: boolean;
+  count?: number;
+  /** Text on the right instead of the value, e.g. "5 / 15". */
+  readout?: string;
+}) {
   const on = value == null ? 0 : Math.round((value / 100) * count);
   return (
     <View style={{ gap: 5 }}>
@@ -69,7 +82,7 @@ export function Meter({ label, value, target, count = 24 }: { label: string; val
           {target ? ' / TARGET' : ''}
         </Text>
         <Text style={[s.mono, { fontSize: 10.5, color: target ? color.blaze : color.bone, fontFamily: font.monoBold }]}>
-          {value == null ? '--' : value}
+          {readout ?? (value == null ? '--' : value)}
         </Text>
       </View>
       <View style={s.ticks}>

@@ -12,6 +12,8 @@ export type Round = {
   log: Line[];
   startedAt: number;
   verdict?: Verdict;
+  /** Set when this round is a title fight for that rank index. */
+  title?: number;
 };
 
 type Ctx = { round: Round | null; setRound: (r: Round | null | ((r: Round | null) => Round | null)) => void };
