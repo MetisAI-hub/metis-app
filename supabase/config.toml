@@ -1,5 +1,7 @@
 # Supabase project settings used by `supabase functions deploy`.
 [functions.coach]
-# Callers must send the project's anon key (the app does). Per-user checks
-# arrive with sign-in in build step 4.
-verify_jwt = true
+# The app calls with the publishable key, which is not a JWT, so gateway JWT
+# checks are off. Per-user checks (signed-in user, daily round limit) arrive
+# inside the function with sign-in in build step 4. Until then the Claude
+# Console spend limit is the backstop.
+verify_jwt = false
