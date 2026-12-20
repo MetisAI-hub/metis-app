@@ -9,6 +9,7 @@
 // Every call except the voice check needs a signed-in rep (their access token
 // in the Authorization header) and is counted against a daily limit, kept in
 // the "usage" table by the bump_usage database function (supabase/setup.sql).
+// A scored round or re-do also earns Ladder points (ladder_add in setup.sql).
 // TODO (paywall step): also check the rep's subscription.
 
 import Anthropic from 'npm:@anthropic-ai/sdk@1.23.0';
@@ -287,6 +288,30 @@ async function overLimit(uid: string, isRound: boolean): Promise<Response | null
   return reply({ error: 'limit', which: data }, 429);
 }
 
+// Ladder points. A round earns its score, times 1.25 at Pro and 1.5 at Champion.
+// A re-do earns a little, more when it lands. Rounds count up to the daily round
+// limit and re-dos up to LADDER_REDOS a day, so points can't be farmed.
+const LADDER_MULT = [1, 1.25, 1.5];
+const LADDER_REDO = { Landed: 15, Closer: 8, Missed: 3 } as const;
+const LADDER_REDOS = 10;
+
+/** Add Ladder points for work just scored. Never fails the call: no ladder tables just means no points. */
+async function ladderAdd(uid: string, pts: number, isRound: boolean, score: number): Promise<number> {
+  const { data, error } = await admin.rpc('ladder_add', {
+    uid,
+    pts: Math.round(pts),
+    is_round: isRound,
+    score: Math.round(score),
+    max_rounds: DAILY_ROUNDS,
+    max_redos: LADDER_REDOS,
+  });
+  if (error) {
+    console.error('ladder_add failed (has the latest supabase/setup.sql been run?)', error.message);
+    return 0;
+  }
+  return typeof data === 'number' ? data : 0;
+}
+
 /** A voice failure, turned into the matching response by the handler. */
 class VoiceFail extends Error {
   constructor(public res: Response) {
@@ -446,16 +471,20 @@ layer is where the real concern sits: "circumstances", "other people" or "self".
       }
       case 'verdict': {
         const nFix = r.profile.level === 'learning' ? 1 : r.profile.level === 'expert' ? 3 : 2;
-        return reply(await json(Verdict, verdictPrompt(r, nFix), 'medium'));
+        const v = await json(Verdict, verdictPrompt(r, nFix), 'medium');
+        const score = Math.max(0, Math.min(100, Math.round(v.score) || 0));
+        const ladder = await ladderAdd(uid, score * LADDER_MULT[r.difficulty - 1], true, score);
+        return reply({ ...v, ladder });
       }
-      case 'redo':
-        return reply(
-          await json(
+      case 'redo': {
+        const res = await json(
             Redo,
             `You are Metis, a blunt sales coach. ${who(r.profile)} The buyer said: "${r.buyerLine}". Hidden context: ${JSON.stringify(r.buyer)}. The seller's second attempt: "${r.attempt}". Judge it against the Metis playbook (acknowledge first, one good question, reuse their words, no arguing, no invented facts). ${LAW} verdict is Landed, Closer or Missed; why is one sentence; model is the line Metis would say, under 25 words.`,
             'low',
-          ),
-        );
+          );
+        const ladder = await ladderAdd(uid, LADDER_REDO[res.verdict], false, 0);
+        return reply({ ...res, ladder });
+      }
     }
   } catch (e) {
     if (e instanceof VoiceFail) return e.res;

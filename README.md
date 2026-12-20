@@ -67,6 +67,12 @@ One-time setup: run `supabase/setup.sql` in the Supabase SQL Editor, add
 `{{ .Token }}` to the Magic Link email template so the email carries a code,
 and redeploy the coach. Demo builds (`EXPO_PUBLIC_DEMO=1`) skip sign-in.
 
+## The Ladder and Camps
+
+The Ladder ranks reps by the points their scored rounds and re-dos earn each week and each camp (month). The coach adds the points on the server (`ladder_add`), so run the latest `supabase/setup.sql` in the Supabase SQL editor and redeploy the coach after pulling this change. Until then the app still works: rounds simply earn no points and the Ladder screen says it is not switched on yet.
+
+Camps are monthly and need no server setup. The camp themes, the month's work and the score to win are in `src/lib/camp.ts`.
+
 ## Tester accounts
 
 A tester account has every title fight open and can set its own rank on the Ranks page. Turn it on in the Supabase SQL editor (put in the tester's email):

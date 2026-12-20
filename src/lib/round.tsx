@@ -14,6 +14,8 @@ export type Round = {
   verdict?: Verdict;
   /** Set when this round is a title fight for that rank index. */
   title?: number;
+  /** Set when this round is the camp fight for that camp (its key, e.g. "2026-12"). */
+  camp?: string;
 };
 
 type Ctx = { round: Round | null; setRound: (r: Round | null | ((r: Round | null) => Round | null)) => void };

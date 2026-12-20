@@ -11,6 +11,7 @@ import { Body, Button, Head, Label } from '@/components/ui';
 import { DIFFICULTIES, DRILLS, drillById, FOES, type DrillId } from '@/content/drills';
 import { stageByKey } from '@/content/playbook';
 import { errorText, live, makeBuyer } from '@/lib/coach';
+import { CAMP_BAR, campDifficulty, campStatus } from '@/lib/camp';
 import { useRound } from '@/lib/round';
 import { RANKS, TITLE, TITLE_DRILL, titleStatus } from '@/lib/rank';
 import { track } from '@/lib/observe';
@@ -23,7 +24,7 @@ const TICKS = 36;
 export default function Agon() {
   const { state } = useStore();
   const { setRound } = useRound();
-  const params = useLocalSearchParams<{ drill?: string; title?: string }>();
+  const params = useLocalSearchParams<{ drill?: string; title?: string; camp?: string }>();
   const [pick, setPick] = useState<DrillId>(todaysDrill(state).drill.id);
   const [diff, setDiff] = useState<1 | 2 | 3>(1);
   const [notes, setNotes] = useState('');
@@ -46,6 +47,19 @@ export default function Agon() {
     }
   }, [title]);
 
+  // The camp fight: this month's camp drill, only once the month's work is done.
+  const cs = campStatus(state);
+  const camp = title == null && params.camp === '1' && cs.ready ? cs.camp : null;
+  const campKey = camp?.key;
+  const campDiff = campDifficulty(state);
+  useEffect(() => {
+    if (camp) {
+      setPick(camp.theme.drill);
+      setDiff(campDiff);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [campKey, campDiff]);
+
   const drill = drillById(pick)!;
   const mine = state.history.filter((h) => h.drill === pick);
   const best = mine.length ? Math.max(...mine.map((h) => h.score)) : null;
@@ -61,8 +75,8 @@ export default function Agon() {
     setErr('');
     try {
       const buyer = await makeBuyer(state.profile!, drill, pick === 'rehearse' ? notes : undefined);
-      setRound({ drill, difficulty: diff, buyer, log: [], startedAt: Date.now(), title: title ?? undefined });
-      track('round_started', { drill: drill.id, difficulty: diff, title: title != null });
+      setRound({ drill, difficulty: diff, buyer, log: [], startedAt: Date.now(), title: title ?? undefined, camp: camp?.key });
+      track('round_started', { drill: drill.id, difficulty: diff, title: title != null, camp: camp != null });
       router.push('/ring');
     } catch (e) {
       setErr(errorText(e));
@@ -81,7 +95,7 @@ export default function Agon() {
 
   return (
     <Screen>
-      <StatusRow status={title != null ? 'AGON / TITLE FIGHT' : 'AGON / FIGHT CARD'} dot={false} />
+      <StatusRow status={title != null ? 'AGON / TITLE FIGHT' : camp ? 'AGON / CAMP FIGHT' : 'AGON / FIGHT CARD'} dot={false} />
 
       <View style={{ marginTop: space.lg }}>
         <Head size="hero">
@@ -120,6 +134,13 @@ export default function Agon() {
           <Label hot>TITLE FIGHT / FOR {RANKS[title].name.toUpperCase()}</Label>
           <Body big strong style={{ marginTop: space.sm }}>
             {`The full call at ${DIFFICULTIES[diff - 1].name} intensity. Score ${TITLE[title - 1].bar} or more and the rank is yours for good.`}
+          </Body>
+        </View>
+      ) : camp ? (
+        <View style={s.titleCard}>
+          <Label hot>CAMP FIGHT / {camp.theme.name.toUpperCase()}</Label>
+          <Body big strong style={{ marginTop: space.sm }}>
+            {`${drill.name} at ${DIFFICULTIES[diff - 1].name} intensity. Score ${CAMP_BAR} or more and the camp is yours.`}
           </Body>
         </View>
       ) : (
@@ -190,7 +211,7 @@ export default function Agon() {
         </>
       )}
 
-      <Button title={busy ? 'Building your buyer…' : title != null ? 'Fight for the title' : 'Ring the bell'} disabled={busy} onPress={start} />
+      <Button title={busy ? 'Building your buyer…' : title != null ? 'Fight for the title' : camp ? 'Fight for the camp' : 'Ring the bell'} disabled={busy} onPress={start} />
       {err ? <Body style={{ color: color.blaze, marginTop: space.sm }}>{err}</Body> : null}
       <View style={{ height: space.xl }} />
     </Screen>
