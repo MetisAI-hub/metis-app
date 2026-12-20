@@ -82,6 +82,10 @@ export default function Book() {
         </View>
       ))}
 
+      <Pressable onPress={() => router.push('/tour')} accessibilityRole="button" style={{ marginTop: space.xxl }}>
+        <Label hot>HOW METIS WORKS / REPLAY THE WALKTHROUGH ›</Label>
+      </Pressable>
+
       <Label style={{ marginTop: space.xl, lineHeight: 18 }}>
         Metis coaches mindset, not mental health. If things feel hopeless, talk to a person: Lifeline 13 11 14 (Australia).
       </Label>

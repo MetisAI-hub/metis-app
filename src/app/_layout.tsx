@@ -34,6 +34,7 @@ function Gate() {
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.bg }, animation: 'fade' }}>
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="onboarding" />
+      <Stack.Screen name="tour" options={{ gestureEnabled: false }} />
       <Stack.Screen name="ring" options={{ gestureEnabled: false, animation: 'slide_from_bottom' }} />
       <Stack.Screen name="verdict" options={{ gestureEnabled: false }} />
       <Stack.Screen name="stage/[key]" options={{ animation: 'slide_from_right' }} />

@@ -26,7 +26,7 @@ export default function Onboarding() {
     if (!sell.trim()) return setErr('Tell Metis what you sell. Everything is built on it.');
     if (!call || !level || !lose) return setErr('Answer all five. It takes ten seconds.');
     update((s) => ({ ...s, profile: { sell: sell.trim(), who: who.trim(), call, level, lose } }));
-    router.replace('/');
+    router.replace(state.toured ? '/' : '/tour');
   };
 
   return (
@@ -72,6 +72,7 @@ export default function Onboarding() {
       {editing ? (
         <>
           <Button kind="ghost" title="Back" onPress={() => router.back()} />
+          <Button kind="ghost" title="How Metis works (the walkthrough)" onPress={() => router.push('/tour')} />
           <Button
             kind="ghost"
             title={confirmWipe ? 'Tap again to wipe every score and round' : 'Wipe my corner and start again'}
