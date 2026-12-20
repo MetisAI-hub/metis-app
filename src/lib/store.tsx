@@ -1,11 +1,13 @@
 // App state: the rep's corner (profile), stage scores, round history and the
-// drill Metis has set next. Saved on the phone for now; moves to Supabase when
-// accounts land (build step 4).
+// drill Metis has set next. Kept on the phone and saved to the rep's account
+// (Supabase table "profiles"), so a new phone picks up where the old one left off.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { DRILLS, drillById, type Drill, type DrillId } from '@/content/drills';
 import { STAGES, stageByKey, type StageKey } from '@/content/playbook';
+import { useAuth } from '@/lib/auth';
+import { live, supabase } from '@/lib/supabase';
 
 export type CallType = 'cold' | 'inbound' | 'person' | 'account';
 export type Level = 'learning' | 'standard' | 'expert';
@@ -39,34 +41,93 @@ type Ctx = {
 
 const StoreCtx = createContext<Ctx | null>(null);
 
+async function pull(userId: string): Promise<AppState | null> {
+  const { data, error } = await supabase.from('profiles').select('state').eq('id', userId).maybeSingle();
+  if (error) throw error;
+  return data?.state ? { ...EMPTY, ...(data.state as AppState) } : null;
+}
+
+async function push(userId: string, state: AppState) {
+  const { error } = await supabase
+    .from('profiles')
+    .upsert({ id: userId, state, updated_at: new Date().toISOString() }, { onConflict: 'id' });
+  if (error) console.warn('Saving to the account failed', error.message);
+}
+
 export function StoreProvider({ children }: { children: ReactNode }) {
+  const { ready: authReady, userId } = useAuth();
   const [state, setState] = useState<AppState>(EMPTY);
   const [ready, setReady] = useState(false);
   const saveT = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pushT = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const user = useRef<string | null>(null);
 
+  // Load: the phone's copy first, then the account's copy wins if there is one.
+  // A rep with progress from before accounts existed has it uploaded on first sign-in.
   useEffect(() => {
-    AsyncStorage.getItem(KEY)
-      .then((raw) => raw && setState({ ...EMPTY, ...JSON.parse(raw) }))
-      .catch(() => {})
-      .finally(() => setReady(true));
+    if (!authReady) return;
+    let gone = false;
+    user.current = userId;
+    setReady(false);
+    (async () => {
+      let local: AppState = EMPTY;
+      try {
+        const raw = await AsyncStorage.getItem(KEY);
+        if (raw) local = { ...EMPTY, ...JSON.parse(raw) };
+      } catch {}
+      let next = live && !userId ? EMPTY : local;
+      if (live && userId) {
+        try {
+          const remote = await pull(userId);
+          if (remote) next = remote;
+          else await push(userId, local);
+        } catch {
+          // Offline: carry on with the phone's copy; it is pushed on the next change.
+        }
+      }
+      if (gone) return;
+      setState(next);
+      AsyncStorage.setItem(KEY, JSON.stringify(next)).catch(() => {});
+      setReady(true);
+    })();
+    return () => {
+      gone = true;
+    };
+  }, [authReady, userId]);
+
+  const save = useCallback((next: AppState) => {
+    if (saveT.current) clearTimeout(saveT.current);
+    saveT.current = setTimeout(() => AsyncStorage.setItem(KEY, JSON.stringify(next)).catch(() => {}), 300);
+    const uid = user.current;
+    if (live && uid) {
+      if (pushT.current) clearTimeout(pushT.current);
+      pushT.current = setTimeout(() => push(uid, next), 1500);
+    }
   }, []);
 
-  const update = useCallback((fn: (s: AppState) => AppState) => {
-    setState((prev) => {
-      const next = fn(prev);
-      if (saveT.current) clearTimeout(saveT.current);
-      saveT.current = setTimeout(() => AsyncStorage.setItem(KEY, JSON.stringify(next)).catch(() => {}), 300);
-      return next;
-    });
-  }, []);
+  const update = useCallback(
+    (fn: (s: AppState) => AppState) => {
+      setState((prev) => {
+        const next = fn(prev);
+        save(next);
+        return next;
+      });
+    },
+    [save],
+  );
 
   const reset = useCallback(() => {
     setState(EMPTY);
-    AsyncStorage.removeItem(KEY).catch(() => {});
-  }, []);
+    save(EMPTY);
+  }, [save]);
 
   const value = useMemo(() => ({ ready, state, update, reset }), [ready, state, update, reset]);
   return <StoreCtx.Provider value={value}>{children}</StoreCtx.Provider>;
+}
+
+/** Forget this phone's copy (on sign-out or account delete). */
+export async function forgetLocal() {
+  await AsyncStorage.removeItem(KEY).catch(() => {});
 }
 
 export function useStore() {

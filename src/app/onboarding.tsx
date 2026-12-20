@@ -8,7 +8,10 @@ import { Screen } from '@/components/screen';
 import { Body, Button, Head, Label, Segmented } from '@/components/ui';
 import { CALL_TYPES, LEVELS } from '@/content/drills';
 import { STAGES, type StageKey } from '@/content/playbook';
-import { useStore, type CallType, type Level } from '@/lib/store';
+import { useAuth, signOut } from '@/lib/auth';
+import { deleteAccount, errorText } from '@/lib/coach';
+import { forgetLocal, useStore, type CallType, type Level } from '@/lib/store';
+import { live } from '@/lib/supabase';
 import { color, space } from '@/theme';
 
 export default function Onboarding() {
@@ -21,6 +24,27 @@ export default function Onboarding() {
   const [lose, setLose] = useState<StageKey | undefined>(state.profile?.lose);
   const [err, setErr] = useState('');
   const [confirmWipe, setConfirmWipe] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const { email } = useAuth();
+
+  const leave = async () => {
+    await forgetLocal();
+    await signOut();
+  };
+
+  const remove = async () => {
+    if (!confirmDelete) return setConfirmDelete(true);
+    setBusy(true);
+    setErr('');
+    try {
+      await deleteAccount();
+      await leave();
+    } catch (e) {
+      setErr(errorText(e));
+      setBusy(false);
+    }
+  };
 
   const save = () => {
     if (!sell.trim()) return setErr('Tell Metis what you sell. Everything is built on it.');
@@ -83,6 +107,19 @@ export default function Onboarding() {
             }}
             style={{ marginTop: space.xl }}
           />
+          {live ? (
+            <>
+              <Label style={{ marginTop: space.xl }}>{`ACCOUNT / ${email ?? ''}`.toUpperCase()}</Label>
+              <Button kind="ghost" title="Sign out" disabled={busy} onPress={leave} />
+              <Button
+                kind="ghost"
+                title={confirmDelete ? 'Tap again: delete my account and everything in it' : 'Delete my account'}
+                disabled={busy}
+                onPress={remove}
+              />
+              {confirmDelete && err ? <Body style={{ color: color.blaze, marginTop: space.sm }}>{err}</Body> : null}
+            </>
+          ) : null}
         </>
       ) : null}
     </Screen>

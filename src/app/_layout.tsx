@@ -8,14 +8,18 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { SignIn } from '@/components/sign-in';
+import { AuthProvider, useAuth } from '@/lib/auth';
 import { RoundProvider } from '@/lib/round';
 import { StoreProvider, useStore } from '@/lib/store';
+import { live } from '@/lib/supabase';
 import { color } from '@/theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function Gate() {
   const { ready } = useStore();
+  const auth = useAuth();
   const [fonts] = useFonts({
     Anton_400Regular,
     Inter_400Regular,
@@ -25,11 +29,14 @@ function Gate() {
     JetBrainsMono_500Medium,
     JetBrainsMono_700Bold,
   });
-  const loaded = ready && fonts;
+  // Signed out: only the sign-in screen. Demo builds skip accounts.
+  const signedOut = live && auth.ready && !auth.session;
+  const loaded = fonts && auth.ready && (signedOut || ready);
   useEffect(() => {
     if (loaded) SplashScreen.hideAsync().catch(() => {});
   }, [loaded]);
   if (!loaded) return null;
+  if (signedOut) return <SignIn />;
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.bg }, animation: 'fade' }}>
       <Stack.Screen name="(tabs)" />
@@ -46,11 +53,13 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider style={{ backgroundColor: color.bg }}>
       <StatusBar style="light" />
-      <StoreProvider>
-        <RoundProvider>
-          <Gate />
-        </RoundProvider>
-      </StoreProvider>
+      <AuthProvider>
+        <StoreProvider>
+          <RoundProvider>
+            <Gate />
+          </RoundProvider>
+        </StoreProvider>
+      </AuthProvider>
     </SafeAreaProvider>
   );
 }

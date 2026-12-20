@@ -3,13 +3,17 @@
 // secret (ANTHROPIC_API_KEY) and builds every prompt from the Metis playbook.
 //
 // Actions: "buyer" (build a hidden buyer card), "turn" (the buyer's next line),
-// "verdict" (score a round), "redo" (judge a second attempt at one moment).
+// "verdict" (score a round), "redo" (judge a second attempt at one moment),
+// "hear"/"speak" (Deepgram voice), "delete" (delete the caller's account).
 //
-// TODO (build step 4): check the Supabase user's JWT, their subscription and
-// their daily round limit before calling Claude.
+// Every call except the voice check needs a signed-in rep (their access token
+// in the Authorization header) and is counted against a daily limit, kept in
+// the "usage" table by the bump_usage database function (supabase/setup.sql).
+// TODO (paywall step): also check the rep's subscription.
 
 import Anthropic from 'npm:@anthropic-ai/sdk@1.23.0';
 import { betaZodOutputFormat } from 'npm:@anthropic-ai/sdk@1.23.0/helpers/beta/zod';
+import { createClient } from 'npm:@supabase/supabase-js@2.120.1';
 import { z } from 'npm:zod@4.6.7';
 
 // Sonnet 5.5 plays the buyer and judges the round, per the Metis tech plan.
@@ -18,6 +22,17 @@ const MODEL = 'claude-sonnet-5-5';
 const BETAS = ['server-side-fallback-2026-07-01'];
 
 const client = new Anthropic(); // reads ANTHROPIC_API_KEY from the function's secrets
+
+// Supabase fills in SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY for every Edge Function.
+const admin = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '', {
+  auth: { persistSession: false, autoRefreshToken: false },
+});
+
+// Daily limits per rep (Melbourne days). A round is one new buyer; calls are every
+// coach call (buyer lines, voice, verdicts, re-dos). Change them with the secrets
+// METIS_DAILY_ROUNDS and METIS_DAILY_CALLS, no redeploy needed.
+const DAILY_ROUNDS = Number(Deno.env.get('METIS_DAILY_ROUNDS')) || 10;
+const DAILY_CALLS = Number(Deno.env.get('METIS_DAILY_CALLS')) || 600;
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -74,6 +89,7 @@ const VOICES = [
 const Req = z.discriminatedUnion('action', [
   z.object({ action: z.literal('speak'), text: str(1200), voice: z.enum(VOICES) }),
   z.object({ action: z.literal('hear'), audio: str(6_000_000), mime: z.enum(['audio/mp4', 'audio/webm', 'audio/wav']) }),
+  z.object({ action: z.literal('delete') }),
   z.object({ action: z.literal('buyer'), profile: Profile, drill: Drill, notes: str(1500).optional() }),
   z.object({
     action: z.literal('turn'),
@@ -236,8 +252,30 @@ const dgKey = () => Deno.env.get('DEEPGRAM_API_KEY')?.trim() || '';
 
 const MAX_AUDIO = 4_000_000; // about two minutes of speech at the app's recording settings
 
-async function hear(req: Request) {
-  return transcribe(await req.arrayBuffer(), req.headers.get('content-type')!);
+/** The signed-in rep making this call, or null. The web player sends the token as ?token=. */
+async function caller(req: Request, q?: URLSearchParams): Promise<string | null> {
+  const auth = req.headers.get('authorization') ?? '';
+  const token = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : q?.get('token') ?? '';
+  if (!token) return null;
+  const { data, error } = await admin.auth.getUser(token);
+  return error ? null : data.user?.id ?? null;
+}
+
+/** Count this call against the rep's day. Returns a response to send back if they are over. */
+async function overLimit(uid: string, isRound: boolean): Promise<Response | null> {
+  const { data, error } = await admin.rpc('bump_usage', {
+    uid,
+    is_round: isRound,
+    max_rounds: DAILY_ROUNDS,
+    max_calls: DAILY_CALLS,
+  });
+  if (error) {
+    // Fail closed: no counting means no Claude. Usually setup.sql has not been run.
+    console.error('bump_usage failed (has supabase/setup.sql been run?)', error.message);
+    return reply({ error: 'server' }, 500);
+  }
+  if (data === 'ok') return null;
+  return reply({ error: 'limit', which: data }, 429);
 }
 
 async function transcribe(audio: ArrayBuffer, mime: string) {
@@ -286,18 +324,35 @@ Deno.serve(async (req) => {
   if (req.method === 'GET') {
     const q = new URL(req.url).searchParams;
     if (q.has('voicecheck')) return dgKey() ? new Response(null, { status: 204, headers: CORS }) : reply({ error: 'voice-off' }, 503);
+    const uid = await caller(req, q);
+    if (!uid) return reply({ error: 'signed-out' }, 401);
+    const over = await overLimit(uid, false);
+    if (over) return over;
     const ok = z.object({ speak: str(1200).min(1), voice: z.enum(VOICES) }).safeParse({ speak: q.get('speak'), voice: q.get('voice') });
     if (!ok.success) return reply({ error: 'Bad request' }, 400);
     return speak(ok.data.speak, ok.data.voice);
   }
   if (req.method !== 'POST') return reply({ error: 'GET or POST only' }, 405);
 
-  // Voice: the app posts the rep's recording as raw audio; Deepgram turns it into text.
-  if ((req.headers.get('content-type') ?? '').startsWith('audio/')) return hear(req);
+  const uid = await caller(req);
+  if (!uid) return reply({ error: 'signed-out' }, 401);
 
   const parsed = Req.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return reply({ error: 'Bad request' }, 400);
   const r = parsed.data;
+
+  if (r.action === 'delete') {
+    // Apple requires in-app account deletion. Saved corner and usage rows go with it (on delete cascade).
+    const { error } = await admin.auth.admin.deleteUser(uid);
+    if (error) {
+      console.error('delete account failed', error.message);
+      return reply({ error: 'server' }, 500);
+    }
+    return reply({ ok: true });
+  }
+
+  const over = await overLimit(uid, r.action === 'buyer');
+  if (over) return over;
 
   try {
     switch (r.action) {
