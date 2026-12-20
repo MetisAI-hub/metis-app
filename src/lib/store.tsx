@@ -22,6 +22,8 @@ export type AppState = {
   next: { id: DrillId; why: string } | null;
   /** Timestamps of re-dos. Examine (the seventh stage) is scored from these in v1. */
   redos: number[];
+  /** Has seen the walkthrough. */
+  toured?: boolean;
 };
 
 const EMPTY: AppState = { profile: null, scores: {}, history: [], plan: '', next: null, redos: [] };
