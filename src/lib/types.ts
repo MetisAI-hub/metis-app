@@ -14,6 +14,8 @@ export type BuyerCard = {
   tactic: string;
   /** Which kind of voice reads this buyer's lines (set by the coach). */
   voice?: 'feminine' | 'masculine';
+  /** The opponent picked on the fight card, if any (see content/opponents). */
+  persona?: string;
 };
 
 export type Line = { who: 'buyer' | 'seller'; text: string };

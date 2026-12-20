@@ -13,6 +13,7 @@ import { DIFFICULTIES, drillById, type DrillId } from '@/content/drills';
 import { stageByKey, type StageKey } from '@/content/playbook';
 import { errorText, judgeRedo, scoreRound } from '@/lib/coach';
 import { useRound } from '@/lib/round';
+import { OPPONENT_BAR, opponentById } from '@/content/opponents';
 import { CAMP_BAR, campAfterRound, campByKey } from '@/lib/camp';
 import { ladderChanged } from '@/lib/ladder';
 import { RANKS, TITLE } from '@/lib/rank';
@@ -40,6 +41,7 @@ export default function VerdictScreen() {
   const [judging, setJudging] = useState(false);
   const asked = useRef(false);
   const v = round?.verdict;
+  const foe = opponentById(round?.opponent);
 
   const score = async () => {
     if (!round) return;
@@ -50,6 +52,9 @@ export default function VerdictScreen() {
       const next = drillById(res.next_drill)?.id ?? round.drill.id;
       track('round_finished', { drill: round.drill.id, score: clamp(res.score), minutes: Math.round((Date.now() - round.startedAt) / 6e4) });
       if (round.camp) track('camp_fight', { camp: round.camp, score: clamp(res.score), won: clamp(res.score) >= CAMP_BAR });
+      const op = opponentById(round.opponent);
+      if (op && clamp(res.score) >= OPPONENT_BAR && (state.beaten?.[op.id]?.best ?? 0) < OPPONENT_BAR)
+        track('opponent_beaten', { opponent: op.id, score: clamp(res.score) });
       if (res.ladder) ladderChanged();
       if (round.title != null) track('title_fight', { rank: round.title, score: clamp(res.score), won: clamp(res.score) >= TITLE[round.title - 1].bar });
       update((s) => {
@@ -69,6 +74,9 @@ export default function VerdictScreen() {
             ? { rank: won ? Math.max(s.rank ?? 0, t) : s.rank, lastTitle: { at: Date.now(), rank: t, score: clamp(res.score), won } }
             : {}),
           camps: campAfterRound(s, round.drill.id, clamp(res.score), round.camp),
+          ...(op
+            ? { beaten: { ...s.beaten, [op.id]: { best: Math.max(s.beaten?.[op.id]?.best ?? 0, clamp(res.score)), at: Date.now() } } }
+            : {}),
           plan: res.plan || s.plan,
           next: { id: next as DrillId, why: res.next_why || 'Set by your last round.' },
           history: [
@@ -200,6 +208,33 @@ export default function VerdictScreen() {
             </Body>
             <Body dim style={{ marginTop: space.xs }}>
               Work the fixes below. You can fight for it again tomorrow, until the month ends.
+            </Body>
+          </View>
+        )
+      ) : null}
+
+      {foe ? (
+        clamp(v.score) >= OPPONENT_BAR ? (
+          <View style={[s.title, { borderColor: color.blaze }]}>
+            <Label hot>OPPONENT / BEATEN</Label>
+            <Head size="md" style={{ marginTop: space.sm }}>
+              You beat
+            </Head>
+            <Head size="xl" style={{ color: color.blaze, marginTop: -6 }}>
+              {foe.name}
+            </Head>
+            <Body dim style={{ marginTop: space.xs }}>
+              {`Marked as beaten on your fight card. Best against them: ${Math.max(state.beaten?.[foe.id]?.best ?? 0, clamp(v.score))}.`}
+            </Body>
+          </View>
+        ) : (
+          <View style={s.title}>
+            <Label>{`OPPONENT / ${foe.name.toUpperCase()}`}</Label>
+            <Body big strong style={{ marginTop: space.sm }}>
+              {`${OPPONENT_BAR} beats ${foe.name}. You scored ${clamp(v.score)}.`}
+            </Body>
+            <Body dim style={{ marginTop: space.xs }}>
+              {foe.hint}
             </Body>
           </View>
         )

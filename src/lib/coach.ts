@@ -81,9 +81,11 @@ const wireDrill = (d: Drill) => ({
   }),
 });
 
-export function makeBuyer(profile: Profile, drill: Drill, notes?: string): Promise<BuyerCard> {
-  if (!live) return demo.makeBuyer(profile, drill);
-  return call({ action: 'buyer', profile: wireProfile(profile), drill: wireDrill(drill), notes: notes || undefined });
+export async function makeBuyer(profile: Profile, drill: Drill, notes?: string, persona?: string): Promise<BuyerCard> {
+  if (!live) return { ...(await demo.makeBuyer(profile, drill)), persona };
+  const card = await call<BuyerCard>({ action: 'buyer', profile: wireProfile(profile), drill: wireDrill(drill), notes: notes || undefined, persona });
+  // Keep the pick on the card even if an older coach did not echo it back.
+  return persona ? { ...card, persona } : card;
 }
 
 export type TurnResult = { text: string; ended: boolean; heard?: string; audio?: string };
