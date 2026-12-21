@@ -6,6 +6,7 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { StatusRow } from '@/components/meter';
 import { Screen } from '@/components/screen';
 import { Body, Button, Head, Label } from '@/components/ui';
+import { LINKS, openLink } from '@/lib/links';
 import { track } from '@/lib/observe';
 import { paymentsOn, useMembership } from '@/lib/purchases';
 import { color, font, radius, space } from '@/theme';
@@ -110,6 +111,15 @@ export default function Paywall() {
       <Label style={{ marginTop: space.xl, lineHeight: 17, fontSize: 10.5 }}>
         {`Charged to your ${store} when you confirm. Renews every week at the same price unless you cancel at least 24 hours before the week ends. Manage or cancel in your ${store} subscription settings.`}
       </Label>
+      {/* Apple requires the terms and privacy policy on a subscription screen. */}
+      <View style={s.legal}>
+        <Pressable onPress={() => openLink(LINKS.terms)} accessibilityRole="link" hitSlop={8}>
+          <Label hot>TERMS OF USE ›</Label>
+        </Pressable>
+        <Pressable onPress={() => openLink(LINKS.privacy)} accessibilityRole="link" hitSlop={8}>
+          <Label hot>PRIVACY POLICY ›</Label>
+        </Pressable>
+      </View>
       <Button kind="ghost" title="Not now" onPress={() => router.back()} />
     </Screen>
   );
@@ -127,5 +137,6 @@ const s = StyleSheet.create({
   priceRow: { flexDirection: 'row', alignItems: 'flex-end', gap: space.sm, marginTop: space.xs },
   big: { fontFamily: font.head, fontSize: 64, color: color.bone },
   get: { flexDirection: 'row', gap: space.md, marginTop: space.lg },
+  legal: { flexDirection: 'row', gap: space.xl, marginTop: space.lg },
   n: { fontFamily: font.mono, fontSize: 13, color: color.blaze, marginTop: 3, width: 24 },
 });

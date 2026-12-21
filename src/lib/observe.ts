@@ -40,7 +40,10 @@ export type Event =
   | 'camp_fight'
   | 'opponent_beaten'
   | 'paywall_viewed'
-  | 'subscribed';
+  | 'subscribed'
+  | 'reminders_on'
+  | 'reminders_off'
+  | 'reminder_opened';
 
 export function track(event: Event, props?: Record<string, string | number | boolean>) {
   posthog?.capture(event, props);
