@@ -51,7 +51,13 @@
           "project": "metis-app"
         }
       ],
-      "expo-localization"
+      "expo-localization",
+      [
+        "expo-notifications",
+        {
+          "enableRemoteNotifications": false
+        }
+      ]
     ],
     "scheme": "metis",
     "backgroundColor": "#0A0A0A",

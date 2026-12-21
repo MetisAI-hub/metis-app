@@ -3,7 +3,7 @@
 // the week's if-then plan and the next drill.
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 
 import { Field } from '@/components/field';
 import { MiniDial, Meter, StatusRow } from '@/components/meter';
@@ -18,6 +18,7 @@ import { CAMP_BAR, campAfterRound, campByKey } from '@/lib/camp';
 import { ladderChanged } from '@/lib/ladder';
 import { RANKS, TITLE } from '@/lib/rank';
 import { track } from '@/lib/observe';
+import { allowReminders, suggestTime, timeName } from '@/lib/reminders';
 import { blend, useStore } from '@/lib/store';
 import type { RedoResult, Verdict } from '@/lib/types';
 import { color, font, space } from '@/theme';
@@ -355,6 +356,8 @@ export default function VerdictScreen() {
         </Body>
       </Card>
 
+      {Platform.OS !== 'web' && !state.remind?.asked ? <RemindAsk /> : null}
+
       <Button
         title="Go again"
         onPress={() => {
@@ -371,6 +374,34 @@ export default function VerdictScreen() {
         }}
       />
     </Screen>
+  );
+}
+
+/** After a round, once: offer a daily nudge at about this time of day. */
+function RemindAsk() {
+  const { update } = useStore();
+  const [at] = useState(() => suggestTime());
+  const [note, setNote] = useState('');
+  const yes = async () => {
+    const ok = await allowReminders();
+    update((s) => ({ ...s, remind: { on: ok, at, asked: true } }));
+    if (ok) track('reminders_on', { at, from: 'verdict' });
+    else setNote('Notifications are off for Metis on this phone. You can turn them on later in Settings.');
+  };
+  if (note) return <Body dim style={{ marginTop: space.md }}>{note}</Body>;
+  return (
+    <Card>
+      <Label>SAME TIME TOMORROW?</Label>
+      <Body style={{ marginTop: space.xs }}>
+        A set time turns training into a habit. Metis can nudge you once a day at {timeName(at)}, only on days you have not trained yet.
+      </Body>
+      <Button kind="key" title={`Remind me at ${timeName(at)}`} onPress={yes} style={{ marginTop: space.md }} />
+      <Button
+        kind="ghost"
+        title="No thanks"
+        onPress={() => update((s) => ({ ...s, remind: { on: false, at, asked: true } }))}
+      />
+    </Card>
   );
 }
 

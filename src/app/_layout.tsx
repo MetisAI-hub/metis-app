@@ -12,6 +12,7 @@ import { SignIn } from '@/components/sign-in';
 import { identify, withCrashReports } from '@/lib/observe';
 import { PurchasesProvider } from '@/lib/purchases';
 import { AuthProvider, useAuth } from '@/lib/auth';
+import { useReminders } from '@/lib/reminders';
 import { RoundProvider } from '@/lib/round';
 import { StoreProvider, useStore } from '@/lib/store';
 import { live } from '@/lib/supabase';
@@ -42,6 +43,11 @@ function Gate() {
   }, [loaded]);
   if (!loaded) return null;
   if (signedOut) return <SignIn />;
+  return <App />;
+}
+
+function App() {
+  useReminders();
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.bg }, animation: 'fade' }}>
       <Stack.Screen name="(tabs)" />

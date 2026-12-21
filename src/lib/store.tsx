@@ -43,6 +43,8 @@ export type AppState = {
   handle?: string;
   /** Opponents fought: the best score against each, by opponent id. 70 or more beats them. */
   beaten?: Record<string, { best: number; at: number }>;
+  /** Daily training reminder (lib/reminders). Off until the rep turns it on. */
+  remind?: { on: boolean; at: number; asked?: boolean };
 };
 
 export type CampRecord = { rounds: number; best: number; fight?: { at: number; score: number; won: boolean } };

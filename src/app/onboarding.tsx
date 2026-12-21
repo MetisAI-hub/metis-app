@@ -1,7 +1,7 @@
 // Corner setup: five answers that every buyer, verdict and drill is built around.
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 
 import { Field, Q } from '@/components/field';
 import { Screen } from '@/components/screen';
@@ -11,6 +11,9 @@ import { STAGES, type StageKey } from '@/content/playbook';
 import { useAuth, signOut } from '@/lib/auth';
 import { deleteAccount, errorText } from '@/lib/coach';
 import { forgetLocal, useStore, type CallType, type Level } from '@/lib/store';
+import { LINKS, openLink } from '@/lib/links';
+import { track } from '@/lib/observe';
+import { allowReminders, REMIND_TIMES, timeName } from '@/lib/reminders';
 import { live } from '@/lib/supabase';
 import { color, space } from '@/theme';
 
@@ -27,6 +30,31 @@ export default function Onboarding() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const { email } = useAuth();
+  const [remindNote, setRemindNote] = useState('');
+
+  const setRemind = async (at: number) => {
+    setRemindNote('');
+    if (at < 0) {
+      update((s) => ({
+        ...s,
+        remind: {
+          on: false,
+          at: s.remind?.at ?? REMIND_TIMES[2].id,
+          asked: true,
+        },
+      }));
+      track('reminders_off');
+      return;
+    }
+    if (!(await allowReminders())) {
+      setRemindNote(
+        'Your phone has notifications for Metis turned off. Turn them on in Settings, Notifications, Metis, then pick a time again.',
+      );
+      return;
+    }
+    update((s) => ({ ...s, remind: { on: true, at, asked: true } }));
+    track('reminders_on', { at });
+  };
 
   const leave = async () => {
     await forgetLocal();
@@ -49,7 +77,10 @@ export default function Onboarding() {
   const save = () => {
     if (!sell.trim()) return setErr('Tell Metis what you sell. Everything is built on it.');
     if (!call || !level || !lose) return setErr('Answer all five. It takes ten seconds.');
-    update((s) => ({ ...s, profile: { sell: sell.trim(), who: who.trim(), call, level, lose } }));
+    update((s) => ({
+      ...s,
+      profile: { sell: sell.trim(), who: who.trim(), call, level, lose },
+    }));
     router.replace(state.toured ? '/' : '/tour');
   };
 
@@ -95,8 +126,40 @@ export default function Onboarding() {
 
       {editing ? (
         <>
-          <Button kind="ghost" title="Back" onPress={() => router.back()} />
+          {Platform.OS !== 'web' ? (
+            <>
+              <Label style={{ marginTop: space.xl }}>REMINDERS</Label>
+              <Body dim style={{ marginTop: space.xs }}>
+                One nudge a day at your time, only on days you have not trained yet.
+              </Body>
+              <Segmented
+                items={[
+                  { id: -1, name: 'Off' },
+                  ...REMIND_TIMES,
+                  // A time set after a round that is not one of the four.
+                  ...(state.remind?.on && !REMIND_TIMES.some((t) => t.id === state.remind?.at)
+                    ? [
+                        {
+                          id: state.remind.at,
+                          name: timeName(state.remind.at),
+                          hint: 'Your time',
+                        },
+                      ]
+                    : []),
+                ]}
+                value={state.remind?.on ? state.remind.at : -1}
+                onChange={setRemind}
+                columns={3}
+              />
+              {remindNote ? <Body style={{ color: color.blaze, marginTop: space.sm }}>{remindNote}</Body> : null}
+            </>
+          ) : null}
+
+          <Button kind="ghost" title="Back" onPress={() => router.back()} style={{ marginTop: space.xl }} />
           <Button kind="ghost" title="How Metis works (the walkthrough)" onPress={() => router.push('/tour')} />
+          <Button kind="ghost" title="Help and support" onPress={() => openLink(LINKS.support)} />
+          <Button kind="ghost" title="Privacy policy" onPress={() => openLink(LINKS.privacy)} />
+          <Button kind="ghost" title="Terms of use" onPress={() => openLink(LINKS.terms)} />
           <Button
             kind="ghost"
             title={confirmWipe ? 'Tap again to wipe every score and round' : 'Wipe my corner and start again'}

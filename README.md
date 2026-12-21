@@ -79,6 +79,12 @@ Camps are monthly and need no server setup. The camp themes, the month's work an
 
 On the fight card a rep can pick an opponent: a buyer type with its own way of fighting (The Talker, The Clock, The Skeptic, The Vault, The Shark, The Expert). Score 70 or more to beat one; the best score against each is kept in `state.beaten`. Harder opponents open with rank (a tester account has them all). The names, lines and ranks are in `src/content/opponents.ts`. The words that shape the buyer are in the coach (`PERSONAS` in `supabase/functions/coach/index.ts`), so redeploy the coach after pulling this change; with an older coach the pick is ignored and a normal buyer turns up. Title fights, camp fights and "Rehearse tomorrow's call" take no opponent.
 
+## Reminders
+
+One local notification a day at the time the rep picks (`src/lib/reminders.ts`). The phone schedules the next 7 days itself, and does it again whenever the app opens or a round, re-do or lesson is saved. Training today cancels today's reminder. The words change with the rep's state: form slipping after 2 days off, the camp's last 5 days, otherwise today's drill.
+
+Reps turn it on in their corner (Edit corner, REMINDERS), or with "Remind me at …" on the verdict after their first round. There is no server and no push key: `expo-notifications` runs with `enableRemoteNotifications: false`, so the app needs no push entitlement. Needs a native build; it does nothing on the web.
+
 ## Tester accounts
 
 A tester account has every title fight open and can set its own rank on the Ranks page. Turn it on in the Supabase SQL editor (put in the tester's email):
