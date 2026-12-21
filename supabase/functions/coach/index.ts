@@ -19,6 +19,10 @@ import { z } from 'npm:zod@4.6.7';
 
 // Sonnet 5.5 plays the buyer and judges the round, per the Metis tech plan.
 const MODEL = 'claude-sonnet-5-5';
+// The buyer's spoken line has to come back fast, so Haiku plays the buyer during
+// a round. Sonnet still builds the buyer card and judges the round. The secret
+// METIS_BUYER_MODEL can switch the buyer back (claude-sonnet-5-5) without a code change.
+const BUYER_MODEL = Deno.env.get('METIS_BUYER_MODEL')?.trim() || 'claude-haiku-5-5';
 // If Sonnet declines a request, the API retries it on a suitable model in the same call.
 const BETAS = ['server-side-fallback-2026-07-01'];
 
@@ -192,6 +196,21 @@ Speak like a real person on the phone: 1 to 3 short sentences, no lists, no stag
 There is no time limit. Let the conversation run as long as a real one would, at a natural pace. End it only when it would really end: ${r.drill.ending}. When your line ends the conversation, put [END] at the very end of that line. Never end it just because a few turns have passed.`;
 }
 
+/** One buyer line. Thinking stays off: a spoken line needs no deep reasoning, and speed matters. */
+function buyerLine(model: string, system: Anthropic.Beta.BetaTextBlockParam[], messages: Anthropic.Beta.BetaMessageParam[]) {
+  const sonnet = model.startsWith('claude-sonnet');
+  return client.beta.messages.create({
+    model,
+    max_tokens: 400,
+    // Sonnet: a declined request is retried on a suitable model in the same call.
+    ...(sonnet ? { betas: BETAS, fallbacks: 'default' as const } : {}),
+    thinking: sonnet ? { type: 'between_tools' as const } : { type: 'disabled' as const },
+    output_config: { effort: 'low' },
+    system,
+    messages,
+  });
+}
+
 async function buyerTurn(r: Extract<z.infer<typeof Req>, { action: 'turn' }>) {
   // The buyer is the assistant, the seller is the user. The call opens with a
   // stage cue so the buyer can answer first.
@@ -207,18 +226,21 @@ async function buyerTurn(r: Extract<z.infer<typeof Req>, { action: 'turn' }>) {
   if (messages[messages.length - 1].role === 'assistant') {
     messages.push({ role: 'user', content: '(silence)' });
   }
-  const res = await client.beta.messages.create({
-    model: MODEL,
-    max_tokens: 400,
-    betas: BETAS,
-    fallbacks: 'default',
-    // A buyer line needs no deep reasoning: thinking off keeps the reply quick.
-    thinking: { type: 'between_tools' },
-    output_config: { effort: 'low' },
-    // The character prompt is the same for every turn of a round, so cache it.
-    system: [{ type: 'text', text: buyerSystem(r), cache_control: { type: 'ephemeral' } }],
-    messages,
-  });
+  // The character prompt is the same for every turn of a round, so cache it.
+  const system: Anthropic.Beta.BetaTextBlockParam[] = [{ type: 'text', text: buyerSystem(r), cache_control: { type: 'ephemeral' } }];
+  let res: Anthropic.Beta.BetaMessage;
+  if (BUYER_MODEL === MODEL) {
+    res = await buyerLine(MODEL, system, messages);
+  } else {
+    // Haiku has no server-side fallback, so a refusal or an error there gets one try on Sonnet.
+    try {
+      res = await buyerLine(BUYER_MODEL, system, messages);
+      if (res.stop_reason === 'refusal') res = await buyerLine(MODEL, system, messages);
+    } catch (e) {
+      console.error('fast buyer failed, trying Sonnet', e instanceof Anthropic.APIError ? e.status : e);
+      res = await buyerLine(MODEL, system, messages);
+    }
+  }
   if (res.stop_reason === 'refusal') throw new Refused();
   let text = res.content
     .flatMap((b) => (b.type === 'text' ? [b.text] : []))
@@ -449,6 +471,15 @@ Deno.serve(async (req) => {
     return reply({ ok: true });
   }
 
+  // A spoken turn starts hearing the rep while the day's count is checked, to save a round trip.
+  const t0 = performance.now();
+  const heardEarly =
+    r.action === 'turn' && r.audio
+      ? stt(fromBase64(r.audio), r.mime ?? 'audio/mp4').then(
+          (text) => ({ text, ms: performance.now() - t0 }),
+          (error: unknown) => ({ error }),
+        )
+      : null;
   const over = await overLimit(uid, r.action === 'buyer');
   if (over) return over;
 
@@ -473,25 +504,36 @@ layer is where the real concern sits: "circumstances", "other people" or "self".
         return await speak(r.text, r.voice);
       case 'turn': {
         // Spoken round: hear the rep first. Nothing heard means no buyer line.
+        // ms records how long each step took, so slow turns can be traced in the logs.
+        const ms: Record<string, number> = {};
         let heard: string | undefined;
         let log = r.log;
-        if (r.audio) {
-          heard = await stt(fromBase64(r.audio), r.mime ?? 'audio/mp4');
-          if (!heard) return reply({ heard: '', text: '', ended: false });
+        if (heardEarly) {
+          const h = await heardEarly;
+          if ('error' in h) throw h.error;
+          heard = h.text;
+          ms.hear = Math.round(h.ms);
+          if (!heard) return reply({ heard: '', text: '', ended: false, ms });
           log = [...log, { who: 'seller' as const, text: heard }].slice(-80);
         }
+        let t = performance.now();
         const turn = await buyerTurn({ ...r, log });
+        ms.think = Math.round(performance.now() - t);
         // The buyer's voice rides back with the line. If it fails, the app reads it out itself.
         let audio: string | undefined;
         if (r.voice && dgKey()) {
+          t = performance.now();
           audio = await tts(turn.text, r.voice)
             .then(toBase64)
             .catch((e) => {
               console.error('voice for turn failed', e instanceof VoiceFail ? e.res.status : e);
               return undefined;
             });
+          ms.voice = Math.round(performance.now() - t);
         }
-        return reply({ ...turn, heard, audio });
+        ms.total = Math.round(performance.now() - t0);
+        console.log('turn ms', JSON.stringify({ ...ms, model: BUYER_MODEL, chars: turn.text.length }));
+        return reply({ ...turn, heard, audio, ms });
       }
       case 'verdict': {
         const nFix = r.profile.level === 'learning' ? 1 : r.profile.level === 'expert' ? 3 : 2;
