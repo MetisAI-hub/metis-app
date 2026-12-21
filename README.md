@@ -104,3 +104,5 @@ npx eas-cli@latest build -p ios --profile production --auto-submit
 ```
 
 Answer yes when it offers to sign in to Apple and make the certificates. The build runs on Expo's servers (about 15 to 30 minutes) and then uploads to App Store Connect, where it appears under TestFlight. Bundle id: `com.metissales.app`.
+
+`react-native-purchases` is pinned to 11.1.1 on purpose. Versions 12.x need the `PurchasesHybridCommon` 21.x iOS pods, which are not on the CocoaPods index, so the iPhone build fails at "Install pods". Do not upgrade it (or add `react-native-purchases-ui`) without checking that first.
