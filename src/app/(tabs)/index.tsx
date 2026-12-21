@@ -135,23 +135,27 @@ export default function Home() {
         </Body>
       ) : null}
 
-      <Pressable onPress={() => router.push('/ranks')} accessibilityRole="button" style={({ pressed }) => [s.card, s.rankCard, pressed && { opacity: 0.8 }]}>
-        <View style={s.rankTop}>
+      {/* Where you stand, in one line. The full story is under the LADDER key. */}
+      <Pressable onPress={() => router.push('/ladder')} accessibilityRole="button" accessibilityLabel="Where you stand" style={({ pressed }) => [s.card, s.stand, pressed && { opacity: 0.8 }]}>
+        <View style={s.standCell}>
           <Label>RANK</Label>
-          <Label style={{ color: color.bone }}>{`${ts.rank + 1} OF ${RANKS.length} ›`}</Label>
+          <Text style={[s.standV, { color: color.blaze }]} numberOfLines={1}>
+            {rank.name.toUpperCase()}
+          </Text>
         </View>
-        <Text style={s.rankName}>{rank.name}</Text>
-        {ts.top ? (
-          <Body dim>Top rank. Keep your Form up to defend it.</Body>
-        ) : (
-          <>
-            <Body dim>{`Next: ${RANKS[ts.next].name}. Win a title fight to get it.`}</Body>
-            <View style={{ gap: 10, marginTop: space.md }}>
-              <Meter label="ROUNDS" readout={`${Math.min(ts.rounds, ts.req.rounds)} / ${ts.req.rounds}`} value={Math.min(100, Math.round((ts.rounds / ts.req.rounds) * 100))} />
-              <Meter label="FORM" readout={`${ts.form} / ${ts.req.form}`} value={Math.min(100, Math.round((ts.form / ts.req.form) * 100))} target={ts.form < ts.req.form} />
-            </View>
-          </>
-        )}
+        <View style={[s.standCell, s.standMid]}>
+          <Label>LADDER</Label>
+          <Text style={s.standV} numberOfLines={1}>
+            {board?.me.handle ? (board.me.pos ? `#${board.me.pos}` : 'NO POINTS') : 'JOIN'}
+          </Text>
+        </View>
+        <View style={[s.standCell, s.standMid]}>
+          <Label>CAMP</Label>
+          <Text style={[s.standV, (cs.won || cs.ready) && { color: color.blaze }]} numberOfLines={1}>
+            {cs.won ? 'WON' : cs.ready ? 'FIGHT OPEN' : `${Math.min(cs.rounds, CAMP_ROUNDS)} / ${CAMP_ROUNDS}`}
+          </Text>
+        </View>
+        <Label style={{ color: color.bone }}>›</Label>
       </Pressable>
       {!ts.top && ts.ready ? (
         <Button title={`Fight for ${RANKS[ts.next].name}`} onPress={() => router.push({ pathname: '/agon', params: { title: '1' } })} />
@@ -161,41 +165,6 @@ export default function Home() {
           {`Title fight lost. The belt is back on offer in ${Math.max(1, Math.ceil((ts.waitUntil - now) / 3600e3))} hours.`}
         </Body>
       ) : null}
-
-      <Pressable onPress={() => router.push('/camp')} accessibilityRole="button" style={({ pressed }) => [s.card, s.rankCard, pressed && { opacity: 0.8 }]}>
-        <View style={s.rankTop}>
-          <Label>THIS MONTH&apos;S CAMP</Label>
-          <Label style={{ color: color.bone }}>{`${cs.camp.daysLeft} ${cs.camp.daysLeft === 1 ? 'DAY' : 'DAYS'} LEFT ›`}</Label>
-        </View>
-        <Text style={s.cardName}>{cs.camp.theme.name}</Text>
-        {cs.won ? (
-          <Body style={{ color: color.blaze }}>Camp won. It is on your record.</Body>
-        ) : cs.ready ? (
-          <Body style={{ color: color.blaze }}>The camp fight is open.</Body>
-        ) : (
-          <View style={{ marginTop: space.sm }}>
-            <Meter label="CAMP ROUNDS" readout={`${Math.min(cs.rounds, CAMP_ROUNDS)} / ${CAMP_ROUNDS}`} value={Math.min(100, Math.round((cs.rounds / CAMP_ROUNDS) * 100))} />
-          </View>
-        )}
-      </Pressable>
-
-      <Pressable onPress={() => router.push('/ladder')} accessibilityRole="button" style={({ pressed }) => [s.card, s.rankCard, s.ladderCard, pressed && { opacity: 0.8 }]}>
-        <View style={{ flex: 1 }}>
-          <Label>THE LADDER / THIS WEEK</Label>
-          <Body style={{ marginTop: space.xs }}>
-            {!board
-              ? 'See where you stand.'
-              : !board.me.handle
-                ? board.me.points > 0
-                  ? `${board.me.points} points waiting. Join to get on the board.`
-                  : 'Join the ladder and see where you stand.'
-                : board.me.pos
-                  ? `${board.me.points} points. ${board.total} ${board.total === 1 ? 'rep' : 'reps'} on the board.`
-                  : 'No points yet this week. One round puts you on the board.'}
-          </Body>
-        </View>
-        {board?.me.handle && board.me.pos ? <Text style={s.ladderPos}>{`#${board.me.pos}`}</Text> : <Label style={{ color: color.bone }}>›</Label>}
-      </Pressable>
 
       <Label style={{ marginTop: space.xl }}>NEXT BOUT / {today.drill.name.toUpperCase()}</Label>
       <Text style={s.vs}>
@@ -300,12 +269,10 @@ const s = StyleSheet.create({
   },
   avatarText: { fontFamily: font.monoBold, fontSize: 11, color: color.bone },
   card: { backgroundColor: color.panel, borderWidth: 1, borderColor: color.line, borderRadius: radius.md, padding: space.lg },
-  rankCard: { marginTop: space.lg },
-  rankTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  cardName: { fontFamily: font.head, fontSize: 34, color: color.bone, textTransform: 'uppercase', marginTop: space.xs },
-  ladderCard: { flexDirection: 'row', alignItems: 'center', gap: space.lg },
-  ladderPos: { fontFamily: font.head, fontSize: 44, color: color.blaze },
-  rankName: { fontFamily: font.head, fontSize: 44, color: color.blaze, textTransform: 'uppercase', marginTop: space.xs },
+  stand: { marginTop: space.lg, flexDirection: 'row', alignItems: 'center', paddingVertical: space.md, paddingHorizontal: space.md },
+  standCell: { flex: 1, gap: 4 },
+  standMid: { borderLeftWidth: 1, borderLeftColor: color.line, paddingLeft: space.md },
+  standV: { fontFamily: font.monoBold, fontSize: 13, letterSpacing: 0.5, color: color.bone },
   formCard: { flexDirection: 'row', alignItems: 'center', gap: space.lg, marginTop: space.xl },
   vs: { fontFamily: font.head, fontSize: 34, color: color.bone, textTransform: 'uppercase', marginTop: space.xs },
   work: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md, borderTopWidth: 1, borderTopColor: color.line },

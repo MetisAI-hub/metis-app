@@ -100,7 +100,7 @@ export default function Camp() {
 
       <Button title={`Train: ${drill.name}`} kind={cs.ready ? 'ghost' : 'go'} onPress={() => router.replace({ pathname: '/agon', params: { drill: drill.id } })} />
       {!cs.lesson ? <Button kind="ghost" title={`Take the lesson: ${stage.name}`} onPress={() => router.push(`/lesson/${stage.key}`)} /> : null}
-      <Button kind="ghost" title="This camp's ladder" onPress={() => router.push({ pathname: '/ladder', params: { board: 'month' } })} />
+      <Button kind="ghost" title="This camp's ladder" onPress={() => router.replace({ pathname: '/ladder', params: { board: 'month' } })} />
 
       <View style={[s.between, { marginTop: space.xxl }]}>
         <Label>YOUR CAMPS</Label>

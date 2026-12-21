@@ -1,14 +1,15 @@
-// The Ladder: where you stand against every other rep who joined, this week or
-// this camp. Points come from scored rounds and re-dos; the coach adds them.
+// The Ladder key: where you stand. Your rank and this month's camp as two tiles,
+// then the board of every rep who joined, this week or this camp. Points come
+// from scored rounds and re-dos; the coach adds them.
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Field } from '@/components/field';
 import { StatusRow } from '@/components/meter';
 import { Screen } from '@/components/screen';
 import { Body, Button, Head, Label, Segmented } from '@/components/ui';
-import { campNow } from '@/lib/camp';
+import { CAMP_ROUNDS, campStatus } from '@/lib/camp';
 import { boardDates, cleanHandle, HANDLE_RULE, joinLadder, ladderErrorText, leaveLadder, useBoard, type Period } from '@/lib/ladder';
 import { track } from '@/lib/observe';
 import { RANKS, rankOf } from '@/lib/rank';
@@ -32,7 +33,15 @@ export default function Ladder() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [sure, setSure] = useState(false);
-  const camp = campNow();
+  const cs = campStatus(state);
+  const camp = cs.camp;
+
+  // Another screen can ask for a board ("This camp's ladder").
+  const [asked, setAsked] = useState(params.board);
+  if (params.board !== asked) {
+    setAsked(params.board);
+    if (params.board === 'month' || params.board === 'week') setPeriod(params.board);
+  }
 
   // The account knows the handle; keep the phone's copy in step with it.
   const serverHandle = board ? board.me.handle : undefined;
@@ -95,7 +104,7 @@ export default function Ladder() {
 
   return (
     <Screen>
-      <StatusRow status={period === 'week' ? 'LADDER / THIS WEEK' : `LADDER / ${camp.theme.name.toUpperCase()}`} dot={false} onLogo={() => router.back()} />
+      <StatusRow status={period === 'week' ? 'LADDER / THIS WEEK' : `LADDER / ${camp.theme.name.toUpperCase()}`} dot={false} />
       <View style={{ marginTop: space.lg }}>
         <Head size="hero">Climb</Head>
         <Head size="hero" style={{ color: color.blaze, marginTop: -26 }}>
@@ -105,6 +114,31 @@ export default function Ladder() {
       <Body dim style={{ marginTop: space.md }}>
         Every scored round and re-do earns points. Harder buyers earn more. The board starts again every Monday, and every camp.
       </Body>
+
+      <View style={s.tiles}>
+        <Pressable onPress={() => router.push('/ranks')} accessibilityRole="button" accessibilityLabel="Your rank" style={({ pressed }) => [s.tile, pressed && { opacity: 0.8 }]}>
+          <View style={s.tileTop}>
+            <Label>RANK</Label>
+            <Label style={{ color: color.bone }}>{`${belt + 1} OF ${RANKS.length} ›`}</Label>
+          </View>
+          <Text style={[s.tileName, { color: color.blaze }]} numberOfLines={1} adjustsFontSizeToFit>
+            {RANKS[belt].name}
+          </Text>
+          <Label style={{ marginTop: 2 }}>TITLE FIGHTS</Label>
+        </Pressable>
+        <Pressable onPress={() => router.push('/camp')} accessibilityRole="button" accessibilityLabel="This month's camp" style={({ pressed }) => [s.tile, pressed && { opacity: 0.8 }]}>
+          <View style={s.tileTop}>
+            <Label>CAMP</Label>
+            <Label style={{ color: color.bone }}>{`${camp.daysLeft}D LEFT ›`}</Label>
+          </View>
+          <Text style={s.tileName} numberOfLines={1} adjustsFontSizeToFit>
+            {camp.theme.name}
+          </Text>
+          <Label hot={cs.won || cs.ready} style={{ marginTop: 2 }}>
+            {cs.won ? 'CAMP WON' : cs.ready ? 'FIGHT OPEN' : `${Math.min(cs.rounds, CAMP_ROUNDS)} / ${CAMP_ROUNDS} ROUNDS`}
+          </Label>
+        </Pressable>
+      </View>
 
       <View style={{ marginTop: space.lg }}>
         <Segmented items={PERIODS} value={period} onChange={(p) => setPeriod(p)} columns={2} />
@@ -196,7 +230,7 @@ export default function Ladder() {
         </Body>
       </View>
 
-      <Button title="Step into the Agon" onPress={() => router.replace('/agon')} />
+      <Button title="Step into the Agon" onPress={() => router.push('/agon')} />
       {board && joined && !editing ? (
         <>
           <Button kind="ghost" title="Change my handle" onPress={() => { setEditing(true); setSure(false); setMsg(''); }} />
@@ -204,7 +238,6 @@ export default function Ladder() {
           {msg ? <Body style={{ color: color.blaze, marginTop: space.sm }}>{msg}</Body> : null}
         </>
       ) : null}
-      <Button kind="ghost" title="Back" onPress={() => router.back()} />
       <View style={{ height: space.xl }} />
     </Screen>
   );
@@ -212,6 +245,10 @@ export default function Ladder() {
 
 const s = StyleSheet.create({
   card: { marginTop: space.lg, backgroundColor: color.panel, borderWidth: 1, borderColor: color.line, borderRadius: radius.md, padding: space.lg },
+  tiles: { flexDirection: 'row', gap: space.sm, marginTop: space.lg },
+  tile: { flex: 1, backgroundColor: color.panel, borderWidth: 1, borderColor: color.line, borderRadius: radius.md, padding: space.md },
+  tileTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  tileName: { fontFamily: font.head, fontSize: 26, color: color.bone, textTransform: 'uppercase', marginTop: space.sm },
   mine: { flexDirection: 'row', alignItems: 'center', gap: space.lg, borderColor: color.blaze },
   minePos: { fontFamily: font.head, fontSize: 56, color: color.blaze },
   mineName: { fontFamily: font.head, fontSize: 28, color: color.bone, textTransform: 'uppercase', marginTop: 2 },
