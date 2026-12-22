@@ -13,6 +13,7 @@ import { deleteAccount, errorText } from '@/lib/coach';
 import { forgetLocal, useStore, type CallType, type Level } from '@/lib/store';
 import { LINKS, openLink } from '@/lib/links';
 import { track } from '@/lib/observe';
+import { paymentsOn } from '@/lib/purchases';
 import { allowReminders, REMIND_TIMES, timeName } from '@/lib/reminders';
 import { live } from '@/lib/supabase';
 import { color, space } from '@/theme';
@@ -173,7 +174,8 @@ export default function Onboarding() {
           {live ? (
             <>
               <Label style={{ marginTop: space.xl }}>{`ACCOUNT / ${email ?? ''}`.toUpperCase()}</Label>
-              <Button kind="ghost" title="Metis membership" onPress={() => router.push('/paywall')} />
+              {/* Shown only once payments are switched on, so a free build never points at a plan it can't sell. */}
+              {paymentsOn ? <Button kind="ghost" title="Metis membership" onPress={() => router.push('/paywall')} /> : null}
               <Button kind="ghost" title="Sign out" disabled={busy} onPress={leave} />
               <Button
                 kind="ghost"
