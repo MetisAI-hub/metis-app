@@ -384,7 +384,8 @@ async function stt(audio: ArrayBuffer, mime: string): Promise<string> {
   if (!key) throw new VoiceFail(reply({ error: 'voice-off' }, 503));
   if (!audio.byteLength) throw new VoiceFail(reply({ error: 'Bad request' }, 400));
   if (audio.byteLength > MAX_AUDIO) throw new VoiceFail(reply({ error: 'too long' }, 413));
-  const res = await fetch('https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&language=en', {
+  // mip_opt_out: Deepgram keeps the audio only while it handles the request and does not use it to train its models.
+  const res = await fetch('https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&language=en&mip_opt_out=true', {
     method: 'POST',
     headers: { Authorization: `Token ${key}`, 'Content-Type': mime },
     body: audio,
@@ -403,7 +404,7 @@ async function stt(audio: ArrayBuffer, mime: string): Promise<string> {
 async function tts(text: string, voice: string): Promise<ArrayBuffer> {
   const key = dgKey();
   if (!key) throw new VoiceFail(reply({ error: 'voice-off' }, 503));
-  const res = await fetch(`https://api.deepgram.com/v1/speak?model=${voice}&encoding=mp3`, {
+  const res = await fetch(`https://api.deepgram.com/v1/speak?model=${voice}&encoding=mp3&mip_opt_out=true`, {
     method: 'POST',
     headers: { Authorization: `Token ${key}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ text }),
