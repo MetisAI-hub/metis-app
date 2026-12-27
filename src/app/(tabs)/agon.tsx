@@ -79,6 +79,11 @@ export default function Agon() {
       router.push('/paywall');
       return;
     }
+    // Ask before anything goes to the outside AI services. Asked once; the answer is kept on the account.
+    if (live && !state.aiOk) {
+      router.push('/consent');
+      return;
+    }
     setBusy(true);
     setErr('');
     try {

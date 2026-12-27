@@ -43,7 +43,9 @@ export type Event =
   | 'subscribed'
   | 'reminders_on'
   | 'reminders_off'
-  | 'reminder_opened';
+  | 'reminder_opened'
+  | 'ai_allowed'
+  | 'ai_withdrawn';
 
 export function track(event: Event, props?: Record<string, string | number | boolean>) {
   posthog?.capture(event, props);
