@@ -160,6 +160,8 @@ export default function Onboarding() {
           <Button kind="ghost" title="How Metis works (the walkthrough)" onPress={() => router.push('/tour')} />
           <Button kind="ghost" title="Help and support" onPress={() => openLink(LINKS.support)} />
           <Button kind="ghost" title="Privacy policy" onPress={() => openLink(LINKS.privacy)} />
+          {/* Where the rep sees, gives or takes back the OK for the outside AI services. */}
+          {live ? <Button kind="ghost" title="AI and your data" onPress={() => router.push('/consent')} /> : null}
           <Button kind="ghost" title="Terms of use" onPress={() => openLink(LINKS.terms)} />
           <Button
             kind="ghost"

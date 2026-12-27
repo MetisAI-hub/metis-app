@@ -7,6 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { DRILLS, drillById, type Drill, type DrillId } from '@/content/drills';
 import { STAGES, stageByKey, type StageKey } from '@/content/playbook';
 import { useAuth } from '@/lib/auth';
+import { setAiAllowed } from '@/lib/consent';
 import { live, supabase } from '@/lib/supabase';
 
 export type CallType = 'cold' | 'inbound' | 'person' | 'account';
@@ -43,6 +44,8 @@ export type AppState = {
   handle?: string;
   /** Opponents fought: the best score against each, by opponent id. 70 or more beats them. */
   beaten?: Record<string, { best: number; at: number }>;
+  /** When the rep agreed to rounds being handled by the outside AI services (app/consent). Unset means not agreed. */
+  aiOk?: number;
   /** Daily training reminder (lib/reminders). Off until the rep turns it on. */
   remind?: { on: boolean; at: number; asked?: boolean };
 };
@@ -115,6 +118,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       gone = true;
     };
   }, [authReady, userId]);
+
+  // The coach checks this before anything leaves the phone for the AI services.
+  const aiOk = Boolean(state.aiOk);
+  useEffect(() => {
+    setAiAllowed(aiOk);
+  }, [aiOk]);
 
   const save = useCallback((next: AppState) => {
     if (saveT.current) clearTimeout(saveT.current);

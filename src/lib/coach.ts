@@ -6,6 +6,7 @@ import { Platform } from 'react-native';
 
 import { DRILLS, type Drill } from '@/content/drills';
 import { stageByKey } from '@/content/playbook';
+import { aiAllowed } from '@/lib/consent';
 import * as demo from '@/lib/demo';
 import { demoPoints } from '@/lib/ladder';
 import type { Profile } from '@/lib/store';
@@ -24,11 +25,16 @@ export const canHear = live && process.env.EXPO_PUBLIC_VOICE !== '0';
 
 export class CoachError extends Error {
   constructor(
-    public kind: 'refused' | 'busy' | 'offline' | 'server' | 'voiceoff' | 'limit' | 'signedout',
+    public kind: 'refused' | 'busy' | 'offline' | 'server' | 'voiceoff' | 'limit' | 'signedout' | 'consent',
     public detail = '',
   ) {
     super(kind);
   }
+}
+
+/** Nothing about the rep goes to the AI services until they have agreed (app/consent). */
+function needAi() {
+  if (live && !aiAllowed()) throw new CoachError('consent');
 }
 
 /** Headers for every coach call: the publishable key, plus who is signed in. */
@@ -82,6 +88,7 @@ const wireDrill = (d: Drill) => ({
 });
 
 export async function makeBuyer(profile: Profile, drill: Drill, notes?: string, persona?: string): Promise<BuyerCard> {
+  needAi();
   if (!live) return { ...(await demo.makeBuyer(profile, drill)), persona };
   const card = await call<BuyerCard>({ action: 'buyer', profile: wireProfile(profile), drill: wireDrill(drill), notes: notes || undefined, persona });
   // Keep the pick on the card even if an older coach did not echo it back.
@@ -117,6 +124,7 @@ export async function buyerTurn(
   log: Line[],
   opts: { recording?: string; voice?: string } = {},
 ): Promise<TurnResult> {
+  needAi();
   if (!live) return demo.buyerTurn(buyer, log);
   const extra: Record<string, string> = {};
   if (opts.recording) {
@@ -134,6 +142,7 @@ export async function scoreRound(
   buyer: BuyerCard,
   log: Line[],
 ): Promise<Verdict> {
+  needAi();
   if (!live) {
     const v = await demo.scoreRound(drill, buyer, log);
     return { ...v, ladder: demoPoints(Math.round(v.score * [1, 1.25, 1.5][difficulty - 1])) };
@@ -150,6 +159,7 @@ export async function scoreRound(
 }
 
 export async function judgeRedo(profile: Profile, buyer: BuyerCard, buyerLine: string, attempt: string): Promise<RedoResult> {
+  needAi();
   if (!live) {
     const r = await demo.judgeRedo(attempt);
     return { ...r, ladder: demoPoints({ Landed: 15, Closer: 8, Missed: 3 }[r.verdict]) };
@@ -159,6 +169,7 @@ export async function judgeRedo(profile: Profile, buyer: BuyerCard, buyerLine: s
 
 /** Turn the rep's recording into text (Deepgram, via the coach). */
 export async function hear(uri: string): Promise<string> {
+  needAi();
   if (!live) throw new CoachError('voiceoff');
   const mime = mimeOf(uri);
   const audio = await audioBase64(uri);
@@ -220,5 +231,6 @@ export const errorText = (e: unknown) =>
         voiceoff: 'Talking is not switched on yet. Tap "Type instead" for now.',
         limit: "That's today's rounds done. The bell rings again tomorrow.",
         signedout: 'Your sign-in ran out. Close Metis, open it and sign in again.',
+        consent: 'Rounds need your OK for the AI services first. Open your corner and tap "AI and your data".',
       }[e.kind]
     : 'Line dropped. Go again.';
