@@ -81,9 +81,9 @@ On the fight card a rep can pick an opponent: a buyer type with its own way of f
 
 ## Reminders
 
-One local notification a day at the time the rep picks (`src/lib/reminders.ts`). The phone schedules the next 7 days itself, and does it again whenever the app opens or a round, re-do or lesson is saved. Training today cancels today's reminder. The words change with the rep's state: form slipping after 2 days off, the camp's last 5 days, otherwise today's drill.
+One local notification a day at the time the rep picks (`src/lib/reminders.ts`). The phone schedules the next 7 days itself, then comeback nudges 10, 14, 21 and 30 days after the app was last open, and does it all again whenever the app opens or a round, re-do or lesson is saved. Training today cancels today's reminder. The words change with the rep's state: form slipping after 2 days off, the camp's last 5 days, otherwise today's drill. The day 30 one says it is the last.
 
-Reps turn it on in their corner (Edit corner, REMINDERS), or with "Remind me at …" on the verdict after their first round. There is no server and no push key: `expo-notifications` runs with `enableRemoteNotifications: false`, so the app needs no push entitlement. Needs a native build; it does nothing on the web.
+Reps turn it on during setup (optional, after the five answers), in their corner (Edit corner, REMINDERS), or with "Remind me at …" on the verdict after their first round. There is no server and no push key: `expo-notifications` runs with `enableRemoteNotifications: false`, so the app needs no push entitlement. Needs a native build; it does nothing on the web.
 
 ## Tester accounts
 
