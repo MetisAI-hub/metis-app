@@ -192,7 +192,7 @@ Scenario: ${r.drill.scenario}
 Your hidden card (never state these outright; reveal a piece only when the seller earns it with a good question): ${JSON.stringify(r.buyer)}
 Difficulty sets your knowledge, time and scepticism, never rudeness: ${DIFF[r.difficulty - 1]}${personaLine(r.buyer)}
 How you behave, like a real person: you warm up to follow-up questions that reuse your words and to a calm, unhurried seller. You close up under pressure, early pitching, long monologues and arguing. You say yes quickly when you mean it; when you mean no, you hedge slowly ("well... I'd have to...") so the seller can learn to hear hesitation. If the seller never surfaces your real concern or takes risk off the table, the most likely ending is doing nothing ("let me think about it"). If they earn it, agree to a concrete, dated next step. Never go below your walk-away.
-Speak like a real person on the phone: 1 to 3 short sentences, no lists, no stage directions, no quotation marks. Never coach the seller. Never mention practice or AI.
+Speak like a real person on the phone: usually one or two short sentences and under 25 words in all, never more than three sentences, no lists, no stage directions, no quotation marks. Never coach the seller. Never mention practice or AI.
 There is no time limit. Let the conversation run as long as a real one would, at a natural pace. End it only when it would really end: ${r.drill.ending}. When your line ends the conversation, put [END] at the very end of that line. Never end it just because a few turns have passed.`;
 }
 
@@ -378,6 +378,43 @@ const toBase64 = (buf: ArrayBuffer) => {
   return btoa(bin);
 };
 
+// Deepgram's Sydney servers first: same key and price, and far closer to the rep than
+// the US ones. Sydney never hands a request on, so if it can't answer, try the main address.
+const DG_HOSTS = ['https://api.au.deepgram.com', 'https://api.deepgram.com'];
+type DgInfo = { host?: string; first?: number; bytes?: number };
+
+async function deepgram(path: string, contentType: string, body: BodyInit, info?: DgInfo): Promise<Response> {
+  let last: Response | undefined;
+  for (const host of DG_HOSTS) {
+    const t = performance.now();
+    // The wait covers the first answer only; a long clip can take its time to arrive.
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
+    try {
+      const res = await fetch(host + path, {
+        method: 'POST',
+        headers: { Authorization: `Token ${dgKey()}`, 'Content-Type': contentType },
+        body,
+        signal: ctrl.signal,
+      });
+      if (info) {
+        info.host = host.includes('.au.') ? 'sydney' : 'main';
+        info.first = Math.round(performance.now() - t);
+      }
+      // 400 means the request itself is wrong, so another server won't help.
+      if (res.ok || res.status === 400) return res;
+      last = res;
+      console.error('Deepgram', host, res.status);
+    } catch (e) {
+      console.error('Deepgram', host, 'did not answer', e instanceof Error ? e.name : e);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  if (last) return last;
+  throw new VoiceFail(reply({ error: 'upstream' }, 502));
+}
+
 /** Deepgram Nova-3: the rep's recording to text. */
 async function stt(audio: ArrayBuffer, mime: string): Promise<string> {
   const key = dgKey();
@@ -385,11 +422,7 @@ async function stt(audio: ArrayBuffer, mime: string): Promise<string> {
   if (!audio.byteLength) throw new VoiceFail(reply({ error: 'Bad request' }, 400));
   if (audio.byteLength > MAX_AUDIO) throw new VoiceFail(reply({ error: 'too long' }, 413));
   // mip_opt_out: Deepgram keeps the audio only while it handles the request and does not use it to train its models.
-  const res = await fetch('https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&language=en&mip_opt_out=true', {
-    method: 'POST',
-    headers: { Authorization: `Token ${key}`, 'Content-Type': mime },
-    body: audio,
-  });
+  const res = await deepgram('/v1/listen?model=nova-3&smart_format=true&language=en&mip_opt_out=true', mime, audio);
   if (res.status === 429) throw new VoiceFail(reply({ error: 'busy' }, 429));
   if (!res.ok) {
     console.error('Deepgram error', res.status, await res.text().catch(() => ''));
@@ -401,20 +434,19 @@ async function stt(audio: ArrayBuffer, mime: string): Promise<string> {
 }
 
 /** Deepgram Aura-2: a buyer line to MP3. */
-async function tts(text: string, voice: string): Promise<ArrayBuffer> {
+async function tts(text: string, voice: string, info?: DgInfo): Promise<ArrayBuffer> {
   const key = dgKey();
   if (!key) throw new VoiceFail(reply({ error: 'voice-off' }, 503));
-  const res = await fetch(`https://api.deepgram.com/v1/speak?model=${voice}&encoding=mp3&mip_opt_out=true`, {
-    method: 'POST',
-    headers: { Authorization: `Token ${key}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text }),
-  });
+  const path = `/v1/speak?model=${voice}&encoding=mp3&mip_opt_out=true`;
+  const res = await deepgram(path, 'application/json', JSON.stringify({ text }), info);
   if (res.status === 429) throw new VoiceFail(reply({ error: 'busy' }, 429));
   if (!res.ok) {
     console.error('Deepgram speak error', res.status, await res.text().catch(() => ''));
     throw new VoiceFail(reply({ error: 'upstream', deepgram: res.status }, 502));
   }
-  return await res.arrayBuffer();
+  const mp3 = await res.arrayBuffer();
+  if (info) info.bytes = mp3.byteLength;
+  return mp3;
 }
 
 async function transcribe(audio: ArrayBuffer, mime: string) {
@@ -522,9 +554,10 @@ layer is where the real concern sits: "circumstances", "other people" or "self".
         ms.think = Math.round(performance.now() - t);
         // The buyer's voice rides back with the line. If it fails, the app reads it out itself.
         let audio: string | undefined;
+        const clip: DgInfo = {};
         if (r.voice && dgKey()) {
           t = performance.now();
-          audio = await tts(turn.text, r.voice)
+          audio = await tts(turn.text, r.voice, clip)
             .then(toBase64)
             .catch((e) => {
               console.error('voice for turn failed', e instanceof VoiceFail ? e.res.status : e);
@@ -533,7 +566,7 @@ layer is where the real concern sits: "circumstances", "other people" or "self".
           ms.voice = Math.round(performance.now() - t);
         }
         ms.total = Math.round(performance.now() - t0);
-        console.log('turn ms', JSON.stringify({ ...ms, model: BUYER_MODEL, chars: turn.text.length }));
+        console.log('turn ms', JSON.stringify({ ...ms, model: BUYER_MODEL, chars: turn.text.length, clip, region: Deno.env.get('SB_REGION') }));
         return reply({ ...turn, heard, audio, ms });
       }
       case 'verdict': {
