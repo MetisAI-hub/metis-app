@@ -13,11 +13,11 @@ import { Body, Button, Head, Label } from '@/components/ui';
 import { Wave } from '@/components/wave';
 import { DIFFICULTIES } from '@/content/drills';
 import { stageByKey } from '@/content/playbook';
-import { buyerTurn, canHear, CoachError, errorText, voiceOn as coachVoiceOn } from '@/lib/coach';
+import { buyerTurn, canHear, CoachError, errorText, voiceOn as coachVoiceOn, warmCoach } from '@/lib/coach';
 import { useRound } from '@/lib/round';
 import { useStore } from '@/lib/store';
 import type { Line } from '@/lib/types';
-import { hush, say as speak, sayAudio, useMic, voiceFor, voiceMode } from '@/lib/voice';
+import { hush, sayLine, useMic, voiceFor, voiceMode } from '@/lib/voice';
 import { color, font, radius, space } from '@/theme';
 
 export default function Ring() {
@@ -42,40 +42,74 @@ export default function Ring() {
 
   const log = round?.log ?? [];
 
-  // One call to the coach per turn: it hears the rep (when they talked), writes the
-  // buyer's line and sends the buyer's voice back with it.
+  // False once the rep has left the ring, so a line that ends late can't move them on again.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+
+  // One call to the coach per turn: it hears the rep (when they talked), then sends the
+  // buyer's line back a sentence at a time. Each sentence is spoken as soon as it lands.
   const buyerSpeaks = useCallback(
     async (current: Line[], recording?: string) => {
       if (!round) return;
       setBusy(true);
       setErr('');
+      let ended = false;
+      let quiet = false; // the buyer's voice has finished, or was cut off
+      const toVerdict = (after: number) =>
+        setTimeout(() => {
+          if (here.current) router.replace('/verdict');
+        }, after);
+      const speech = voiceRef.current
+        ? sayLine(
+            () => setTalking(true),
+            () => {
+              quiet = true;
+              setTalking(false);
+              if (ended) toVerdict(900);
+            },
+          )
+        : null;
+      const show = (buyer?: string) => {
+        const lines = buyer ? [...current, { who: 'buyer' as const, text: buyer }] : current;
+        setRound((rd) => (rd ? { ...rd, log: lines } : rd));
+      };
+      let said = '';
       try {
         const voice = voiceRef.current && (await coachVoiceOn()) ? voiceFor(round.buyer) : undefined;
-        const r = await buyerTurn(state.profile!, round.drill, round.difficulty, round.buyer, current, { recording, voice });
-        if (recording) {
-          if (!r.heard) {
-            setErr("Didn't catch that. Hold the button the whole time you talk.");
-            return;
-          }
-          current = [...current, { who: 'seller' as const, text: r.heard }];
+        const r = await buyerTurn(state.profile!, round.drill, round.difficulty, round.buyer, current, {
+          recording,
+          voice,
+          onHeard: (text) => {
+            current = [...current, { who: 'seller' as const, text }];
+            show();
+          },
+          onSay: (text, audio) => {
+            said = said ? `${said} ${text}` : text;
+            show(said);
+            speech?.add(text, audio);
+          },
+        });
+        if (recording && !r.heard) {
+          setErr("Didn't catch that. Hold the button the whole time you talk.");
+          return;
         }
-        const next = [...current, { who: 'buyer' as const, text: r.text }];
-        setRound((rd) => (rd ? { ...rd, log: next } : rd));
-        if (r.ended) setOver(true);
-        const toVerdict = () => r.ended && setTimeout(() => router.replace('/verdict'), 900);
-        if (voiceRef.current) {
-          setTalking(true);
-          const done = () => {
-            setTalking(false);
-            toVerdict();
-          };
-          if (r.audio) sayAudio(r.audio, r.text, done);
-          else speak(r.text, done, round.buyer);
-        } else if (r.ended) setTimeout(() => router.replace('/verdict'), 2200);
+        show(r.text);
+        if (r.ended) {
+          ended = true;
+          setOver(true);
+          if (!speech) toVerdict(2200);
+          else if (quiet) toVerdict(900);
+        }
       } catch (e) {
         setErr(errorText(e));
         if (e instanceof CoachError && e.kind === 'voiceoff') setTyping(true);
       } finally {
+        speech?.end();
         setBusy(false);
       }
     },
@@ -129,6 +163,7 @@ export default function Ring() {
     setErr('');
     hush();
     setTalking(false);
+    warmCoach();
     const r = await mic.start();
     if (r === 'denied') setErr('Metis needs your microphone. Turn it on in your phone Settings, or tap "Type instead".');
     if (r === 'failed') setErr('The microphone would not start. Try again, or tap "Type instead".');
@@ -157,11 +192,11 @@ export default function Ring() {
   const firstName = round.buyer.name.split(' ')[0];
   const micLabel = mic.on
     ? 'Listening. Let go to send.'
-    : busy || hearing
+    : talking
+      ? `${firstName} is talking.${busy ? '' : ' Hold to cut in.'}`
+      : busy || hearing
         ? `${firstName} is thinking…`
-        : talking
-          ? `${firstName} is talking. Hold to cut in.`
-          : 'Hold to talk';
+        : 'Hold to talk';
   const micOff = busy || over || hearing;
 
   const end = () => {
