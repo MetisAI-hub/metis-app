@@ -131,6 +131,8 @@ const Req = z.discriminatedUnion('action', [
     audio: str(6_000_000).optional(),
     mime: z.enum(['audio/mp4', 'audio/webm', 'audio/wav']).optional(),
     voice: z.enum(VOICES).optional(),
+    // Newer apps: send the reply sentence by sentence as it is made (see liveTurn).
+    stream: z.boolean().optional(),
   }),
   z.object({
     action: z.literal('verdict'),
@@ -196,22 +198,31 @@ Speak like a real person on the phone: usually one or two short sentences and un
 There is no time limit. Let the conversation run as long as a real one would, at a natural pace. End it only when it would really end: ${r.drill.ending}. When your line ends the conversation, put [END] at the very end of that line. Never end it just because a few turns have passed.`;
 }
 
+type Turn = Extract<z.infer<typeof Req>, { action: 'turn' }>;
+type BuyerInput = { system: Anthropic.Beta.BetaTextBlockParam[]; messages: Anthropic.Beta.BetaMessageParam[] };
+
 /** One buyer line. Thinking stays off: a spoken line needs no deep reasoning, and speed matters. */
-function buyerLine(model: string, system: Anthropic.Beta.BetaTextBlockParam[], messages: Anthropic.Beta.BetaMessageParam[]) {
+function lineParams(model: string, input: BuyerInput) {
   const sonnet = model.startsWith('claude-sonnet');
-  return client.beta.messages.create({
+  return {
     model,
     max_tokens: 400,
     // Sonnet: a declined request is retried on a suitable model in the same call.
     ...(sonnet ? { betas: BETAS, fallbacks: 'default' as const } : {}),
     thinking: sonnet ? { type: 'between_tools' as const } : { type: 'disabled' as const },
-    output_config: { effort: 'low' },
-    system,
-    messages,
-  });
+    output_config: { effort: 'low' as const },
+    ...input,
+  };
 }
+const buyerLine = (model: string, input: BuyerInput) => client.beta.messages.create(lineParams(model, input));
 
-async function buyerTurn(r: Extract<z.infer<typeof Req>, { action: 'turn' }>) {
+const textOf = (res: Anthropic.Beta.BetaMessage) => res.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join(' ');
+/** What the buyer says out loud: no name tag, no [END] marker, no stage directions. */
+const spoken = (text: string) =>
+  text.replace(/^\s*BUYER:\s*/i, '').replace(/\[END\]/gi, '').replace(/\*[^*]+\*/g, '').trim();
+const isEnd = (text: string, r: Turn) => /\[END\]/i.test(text) || r.log.length >= 79;
+
+function buyerInput(r: Turn): BuyerInput {
   // The buyer is the assistant, the seller is the user. The call opens with a
   // stage cue so the buyer can answer first.
   const messages: Anthropic.Beta.BetaMessageParam[] = [
@@ -227,29 +238,94 @@ async function buyerTurn(r: Extract<z.infer<typeof Req>, { action: 'turn' }>) {
     messages.push({ role: 'user', content: '(silence)' });
   }
   // The character prompt is the same for every turn of a round, so cache it.
-  const system: Anthropic.Beta.BetaTextBlockParam[] = [{ type: 'text', text: buyerSystem(r), cache_control: { type: 'ephemeral' } }];
+  return { system: [{ type: 'text', text: buyerSystem(r), cache_control: { type: 'ephemeral' } }], messages };
+}
+
+async function buyerTurn(r: Turn) {
+  const input = buyerInput(r);
   let res: Anthropic.Beta.BetaMessage;
   if (BUYER_MODEL === MODEL) {
-    res = await buyerLine(MODEL, system, messages);
+    res = await buyerLine(MODEL, input);
   } else {
     // Haiku has no server-side fallback, so a refusal or an error there gets one try on Sonnet.
     try {
-      res = await buyerLine(BUYER_MODEL, system, messages);
-      if (res.stop_reason === 'refusal') res = await buyerLine(MODEL, system, messages);
+      res = await buyerLine(BUYER_MODEL, input);
+      if (res.stop_reason === 'refusal') res = await buyerLine(MODEL, input);
     } catch (e) {
       console.error('fast buyer failed, trying Sonnet', e instanceof Anthropic.APIError ? e.status : e);
-      res = await buyerLine(MODEL, system, messages);
+      res = await buyerLine(MODEL, input);
     }
   }
   if (res.stop_reason === 'refusal') throw new Refused();
-  let text = res.content
-    .flatMap((b) => (b.type === 'text' ? [b.text] : []))
-    .join(' ')
-    .replace(/^BUYER:\s*/i, '')
-    .trim();
-  const ended = /\[END\]/i.test(text) || r.log.length >= 79;
-  text = text.replace(/\[END\]/gi, '').replace(/\*[^*]+\*/g, '').trim();
-  return { text, ended };
+  const text = textOf(res);
+  return { text: spoken(text), ended: isEnd(text, r) };
+}
+
+/** Cut finished sentences off the front of text that is still being written. */
+function takeSentences(text: string): { ready: string[]; rest: string } {
+  const ready: string[] = [];
+  let from = 0;
+  for (const m of text.matchAll(/[.!?]+["'”’)]*\s+/g)) {
+    const to = m.index + m[0].length;
+    const piece = text.slice(from, to);
+    const flat = spoken(piece);
+    // Not a full stop: "well... I'd", "Mr. Lee", a lone "Yeah.", or half a stage direction or [END].
+    if (/(\.\.|\b(Mr|Mrs|Ms|Dr|St|vs|approx|e\.g|i\.e)\.)["'”’)]*$/i.test(flat) || flat.length < 8) continue;
+    if ((piece.split('*').length - 1) % 2 || piece.lastIndexOf('[') > piece.lastIndexOf(']')) continue;
+    ready.push(piece);
+    from = to;
+  }
+  return { ready, rest: text.slice(from) };
+}
+
+/**
+ * The buyer's line, handed over a sentence at a time while Claude is still writing,
+ * so the voice for the first sentence starts being made straight away.
+ */
+async function buyerTurnLive(r: Turn, say: (sentence: string) => void, signal: AbortSignal) {
+  const input = buyerInput(r);
+  const said: string[] = [];
+  const give = (piece: string) => {
+    const line = spoken(piece);
+    if (!line) return;
+    said.push(line);
+    say(line);
+  };
+  let all = '';
+  let rest = '';
+  let done = false;
+  if (BUYER_MODEL !== MODEL) {
+    try {
+      const events = await client.beta.messages.create({ ...lineParams(BUYER_MODEL, input), stream: true }, { signal });
+      let refused = false;
+      for await (const e of events) {
+        if (e.type === 'content_block_delta' && e.delta.type === 'text_delta') {
+          all += e.delta.text;
+          const cut = takeSentences(rest + e.delta.text);
+          rest = cut.rest;
+          cut.ready.forEach(give);
+        } else if (e.type === 'message_delta' && e.delta.stop_reason === 'refusal') refused = true;
+      }
+      if (!refused) {
+        give(rest);
+        done = said.length > 0 || /\[END\]/i.test(all);
+      }
+    } catch (e) {
+      if (signal.aborted) throw e;
+      console.error('fast buyer failed', e instanceof Anthropic.APIError ? e.status : e);
+    }
+    // Cut off part way: what was already said stands as the line.
+    if (!done && said.length) done = true;
+  }
+  if (!done) {
+    // Nothing was said yet (refusal, error, or Sonnet is set as the buyer): one try on Sonnet, whole line at once.
+    const res = await buyerLine(MODEL, input);
+    if (res.stop_reason === 'refusal') throw new Refused();
+    all = textOf(res);
+    const cut = takeSentences(all);
+    [...cut.ready, cut.rest].forEach(give);
+  }
+  return { text: said.join(' '), ended: isEnd(all, r) };
 }
 
 function verdictPrompt(r: Extract<z.infer<typeof Req>, { action: 'verdict' }>, nFix: number) {
@@ -371,6 +447,19 @@ const fromBase64 = (b64: string) => {
   return bytes.buffer;
 };
 
+/** What went wrong, as the status and body the app understands. */
+function problem(e: unknown): Response {
+  if (e instanceof VoiceFail) return e.res;
+  if (e instanceof Refused) return reply({ error: 'refused' }, 422);
+  if (e instanceof Anthropic.RateLimitError) return reply({ error: 'busy' }, 429);
+  if (e instanceof Anthropic.APIError) {
+    console.error('Claude API error', e.status, e.message);
+    return reply({ error: 'upstream' }, 502);
+  }
+  console.error(e);
+  return reply({ error: 'server' }, 500);
+}
+
 const toBase64 = (buf: ArrayBuffer) => {
   const bytes = new Uint8Array(buf);
   let bin = '';
@@ -470,6 +559,69 @@ async function speak(text: string, voice: string) {
   }
 }
 
+/**
+ * A turn sent back in pieces, one JSON event per line of an event stream:
+ *   { t: 'heard', text }          what the rep said
+ *   { t: 'say', text, audio? }    one sentence of the buyer's, with its voice (MP3 base64)
+ *   { t: 'end', text, ended, ms } the whole line
+ *   { t: 'error', status, error } it broke before the buyer said anything
+ * The phone plays the first sentence while the rest is still being made.
+ */
+function liveTurn(r: Turn, heard: string | undefined, ms: Record<string, number>, t0: number): Response {
+  const stop = new AbortController();
+  const enc = new TextEncoder();
+  const since = () => Math.round(performance.now() - t0);
+  const body = new ReadableStream<Uint8Array>({
+    async start(out) {
+      const send = (event: object) => {
+        if (!stop.signal.aborted) out.enqueue(enc.encode(`data: ${JSON.stringify(event)}\n\n`));
+      };
+      const clips: DgInfo[] = [];
+      // Voices are made side by side but sent in the order they are spoken.
+      let queue = Promise.resolve();
+      try {
+        if (heard !== undefined) send({ t: 'heard', text: heard });
+        const turn = await buyerTurnLive(
+          r,
+          (text) => {
+            ms.think ??= since() - (ms.hear ?? 0);
+            const clip: DgInfo = {};
+            clips.push(clip);
+            const audio =
+              r.voice && dgKey()
+                ? tts(text, r.voice, clip)
+                    .then(toBase64)
+                    .catch((e) => {
+                      console.error('voice for turn failed', e instanceof VoiceFail ? e.res.status : e);
+                      return undefined;
+                    })
+                : Promise.resolve(undefined);
+            queue = queue.then(async () => {
+              send({ t: 'say', text, audio: await audio });
+              ms.first ??= since();
+            });
+          },
+          stop.signal,
+        );
+        await queue;
+        ms.total = since();
+        console.log('live turn ms', JSON.stringify({ ...ms, model: BUYER_MODEL, chars: turn.text.length, clips, region: Deno.env.get('SB_REGION') }));
+        send({ t: 'end', ...turn, ms });
+      } catch (e) {
+        if (!stop.signal.aborted) {
+          const res = problem(e);
+          send({ t: 'error', status: res.status, ...(await res.json()) });
+        }
+      }
+      if (!stop.signal.aborted) out.close();
+    },
+    cancel() {
+      stop.abort(); // the phone hung up
+    },
+  });
+  return new Response(body, { headers: { ...CORS, 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' } });
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   // GET: the phone's audio player streams the buyer's voice straight from here.
@@ -513,6 +665,12 @@ Deno.serve(async (req) => {
           (error: unknown) => ({ error }),
         )
       : null;
+  // While the rep is being heard, open the line to Claude so the answer doesn't wait for it.
+  if (heardEarly) {
+    fetch('https://api.anthropic.com/')
+      .then((res) => res.body?.cancel())
+      .catch(() => {});
+  }
   const over = await overLimit(uid, r.action === 'buyer');
   if (over) return over;
 
@@ -549,6 +707,7 @@ layer is where the real concern sits: "circumstances", "other people" or "self".
           if (!heard) return reply({ heard: '', text: '', ended: false, ms });
           log = [...log, { who: 'seller' as const, text: heard }].slice(-80);
         }
+        if (r.stream) return liveTurn({ ...r, log }, heard, ms, t0);
         let t = performance.now();
         const turn = await buyerTurn({ ...r, log });
         ms.think = Math.round(performance.now() - t);
@@ -587,14 +746,6 @@ layer is where the real concern sits: "circumstances", "other people" or "self".
       }
     }
   } catch (e) {
-    if (e instanceof VoiceFail) return e.res;
-    if (e instanceof Refused) return reply({ error: 'refused' }, 422);
-    if (e instanceof Anthropic.RateLimitError) return reply({ error: 'busy' }, 429);
-    if (e instanceof Anthropic.APIError) {
-      console.error('Claude API error', e.status, e.message);
-      return reply({ error: 'upstream' }, 502);
-    }
-    console.error(e);
-    return reply({ error: 'server' }, 500);
+    return problem(e);
   }
 });

@@ -1,6 +1,6 @@
-// Voice for the ring: the buyer talks out loud (the phone's own voice, free,
-// works in Expo Go) and the rep holds a button to talk back (recorded here,
-// turned into text by the coach).
+// Voice for the ring: the buyer talks out loud (sentences made by the coach, or the
+// phone's own voice when there are none) and the rep holds a button to talk back
+// (recorded here, turned into text by the coach).
 import {
   createAudioPlayer,
   RecordingPresets,
@@ -13,7 +13,6 @@ import * as Speech from 'expo-speech';
 import { File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 
-import { voiceOn, voiceSource } from '@/lib/coach';
 import type { BuyerCard } from '@/lib/types';
 import { useCallback, useRef, useState } from 'react';
 
@@ -54,22 +53,30 @@ export function voiceFor(buyer: BuyerCard) {
   return h % 2 === 0 ? pool[0] : pool[1 + (h % 3)];
 }
 
-let player: ReturnType<typeof createAudioPlayer> | null = null;
+type Player = ReturnType<typeof createAudioPlayer>;
+/** Clips of the current line that are loaded or playing, and what to do if it is cut off. */
+const lineup = new Set<Player>();
+let onCut: (() => void) | null = null;
 let token = 0;
 let n = 0;
 
 /** What the buyer is speaking with right now, shown small in the ring. */
 export let voiceMode: string = 'phone';
 
+function drop(p: Player) {
+  lineup.delete(p);
+  try {
+    p.pause();
+    p.remove();
+  } catch {}
+}
+
 function stopPlayer() {
   token++;
-  if (player) {
-    try {
-      player.pause();
-      player.remove();
-    } catch {}
-    player = null;
-  }
+  lineup.forEach(drop);
+  const cut = onCut;
+  onCut = null;
+  cut?.();
 }
 
 function robot(clean: string, onDone?: () => void) {
@@ -80,87 +87,119 @@ function robot(clean: string, onDone?: () => void) {
 
 const cleanLine = (text: string) => text.replace(/\[END\]/gi, '').replace(/\*[^*]+\*/g, '').trim();
 
-/** Play an MP3 file or address; falls back to the phone's voice if it never starts. */
-function play(src: string, clean: string, mine: number, onDone?: () => void) {
-  if (mine !== token) return onDone?.(); // cut off while loading
-  voiceMode = 'natural';
-  const p = createAudioPlayer(src);
-  player = p;
-  let finished = false;
-  const finish = () => {
-    if (finished) return;
-    finished = true;
-    clearTimeout(guard);
-    onDone?.();
-  };
-  let started = false;
-  const guard = setTimeout(() => {
-    if (started || mine !== token) return;
-    if (player === p) stopPlayer();
-    voiceMode = 'phone: voice did not start';
-    finished = true;
-    robot(clean, onDone);
-  }, 8000);
-  p.addListener('playbackStatusUpdate', (st) => {
-    if (st.playing) started = true;
-    if (st.didJustFinish) {
-      finish();
-      if (player === p) stopPlayer();
-    }
-  });
-  p.play();
-}
-
-/** Read a buyer line aloud. Calls onDone when finished or stopped. */
-export function say(text: string, onDone?: () => void, buyer?: BuyerCard) {
-  hush();
-  const clean = cleanLine(text);
-  if (!clean) return onDone?.();
-  const mine = token;
-  // Play through the loudspeaker even when the silent switch is on.
-  setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true })
-    .catch(() => {})
-    .then(async () => {
-      if (!buyer || !(await voiceOn())) {
-        voiceMode = 'phone: voice not on at the coach';
-        return robot(clean, onDone);
-      }
-      if (mine !== token) return onDone?.(); // cut off while checking
-      const src = await voiceSource(clean, voiceFor(buyer));
-      // On the phone, download the MP3 natively first, then play the file.
-      const local =
-        Platform.OS === 'web'
-          ? src.uri
-          : (await File.downloadFileAsync(src.uri, new File(Paths.cache, `buyer-${n++ % 4}.mp3`), { headers: src.headers, idempotent: true }))
-              .uri;
-      play(local, clean, mine, onDone);
-    })
-    .catch((e) => {
-      voiceMode = `phone: ${String((e as Error)?.message ?? e).slice(0, 60)}`;
-      robot(clean, onDone);
-    });
-}
-
-/** Play a buyer line whose voice already came back with the reply (MP3 as base64). */
-export function sayAudio(mp3: string, text: string, onDone?: () => void) {
-  hush();
-  const clean = cleanLine(text);
-  const mine = token;
-  setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true })
-    .catch(() => {})
-    .then(async () => {
-      if (mine !== token) return onDone?.();
-      if (Platform.OS === 'web') return play(`data:audio/mpeg;base64,${mp3}`, clean, mine, onDone);
-      const f = new File(Paths.cache, `buyer-${n++ % 4}.mp3`);
+/** Get one clip loaded and ready to start. Null means the phone reads that sentence itself. */
+async function loadClip(mp3: string): Promise<Player | null> {
+  try {
+    let uri = `data:audio/mpeg;base64,${mp3}`;
+    if (Platform.OS !== 'web') {
+      const f = new File(Paths.cache, `buyer-line-${n++ % 24}.mp3`);
       if (f.exists) f.delete();
       f.create();
       await f.write(mp3, { encoding: 'base64' });
-      play(f.uri, clean, mine, onDone);
-    })
-    .catch((e) => {
-      voiceMode = `phone: ${String((e as Error)?.message ?? e).slice(0, 60)}`;
-      robot(clean, onDone);
+      uri = f.uri;
+    }
+    // Keep the speaker open between sentences, so the next one starts without a gap.
+    return createAudioPlayer(uri, { keepAudioSessionActive: true });
+  } catch (e) {
+    voiceMode = `phone: ${String((e as Error)?.message ?? e).slice(0, 60)}`;
+    return null;
+  }
+}
+
+/**
+ * Speak a buyer line that is still arriving. add() takes each sentence as it lands
+ * and plays it straight after the one before; end() says no more are coming.
+ * onStart fires when the first sentence starts, onDone once: when the last one
+ * finishes or the line is cut off.
+ */
+export function sayLine(onStart: () => void, onDone: () => void) {
+  hush();
+  const mine = token;
+  const ready = setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => {});
+  const items: { text: string; clip: Promise<Player | null> }[] = [];
+  let next = 0;
+  let busy = false;
+  let closed = false;
+  let started = false;
+  let finished = false;
+
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    if (onCut === finish) onCut = null;
+    onDone();
+  };
+  onCut = finish;
+
+  const pump = async () => {
+    if (busy || finished) return;
+    if (next >= items.length) {
+      if (closed) finish();
+      return;
+    }
+    busy = true;
+    const { text, clip } = items[next++];
+    const [p] = await Promise.all([clip, ready]);
+    if (mine !== token) return;
+    if (!started) {
+      started = true;
+      onStart();
+    }
+    const onward = () => {
+      busy = false;
+      if (mine === token) pump();
+    };
+    if (!p) {
+      if (voiceMode === 'natural') voiceMode = 'phone: no voice came back';
+      return robot(text, onward);
+    }
+    let over = false;
+    let playing = false;
+    // A clip that never starts must not hang the call: the phone reads that sentence.
+    const guard = setTimeout(() => {
+      if (playing || over || mine !== token) return;
+      over = true;
+      drop(p);
+      voiceMode = 'phone: voice did not start';
+      robot(text, onward);
+    }, 5000);
+    voiceMode = 'natural';
+    p.addListener('playbackStatusUpdate', (st) => {
+      if (st.playing) playing = true;
+      if (st.didJustFinish && !over) {
+        over = true;
+        clearTimeout(guard);
+        drop(p);
+        onward();
+      }
     });
+    p.play();
+  };
+
+  return {
+    add(text: string, mp3?: string) {
+      const clean = cleanLine(text);
+      if (!clean || finished || mine !== token) return;
+      const clip = mp3 ? loadClip(mp3) : Promise.resolve(null);
+      items.push({
+        text: clean,
+        // Cut off while the clip was loading: let it go.
+        clip: clip.then((p) => {
+          if (p && mine !== token) {
+            drop(p);
+            return null;
+          }
+          if (p) lineup.add(p);
+          return p;
+        }),
+      });
+      pump();
+    },
+    end() {
+      closed = true;
+      pump();
+    },
+  };
 }
 
 export const hush = () => {
@@ -206,8 +245,9 @@ export function useMic() {
     } catch {
       return null;
     }
-    // Back to speaker playback, or iPhone plays the buyer through the earpiece.
-    await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => {});
+    // Back to speaker playback, or iPhone plays the buyer through the earpiece. Not waited
+    // for: the recording can go to the coach meanwhile, and playback sets this again.
+    setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => {});
     if (Date.now() - startedAt.current < 500) return null;
     return recorder.uri;
   }, [recorder]);

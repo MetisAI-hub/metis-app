@@ -111,10 +111,47 @@ function mimeOf(uri: string) {
   return ext === 'webm' ? 'audio/webm' : ext === 'wav' ? 'audio/wav' : 'audio/mp4';
 }
 
+/** Reads the coach's event stream: one JSON event per "data:" line. */
+async function readEvents(res: Response, on: (e: Record<string, unknown>) => void) {
+  const reader = res.body!.getReader();
+  // Split on line breaks as bytes, so a character cut in half between two reads survives.
+  let held: Uint8Array[] = [];
+  const decoder = new TextDecoder();
+  const line = (bytes: Uint8Array) => {
+    const parts = [...held, bytes];
+    held = [];
+    const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of parts) {
+      all.set(p, at);
+      at += p.length;
+    }
+    const text = decoder.decode(all);
+    if (text.startsWith('data: ')) on(JSON.parse(text.slice(6)));
+  };
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    let from = 0;
+    for (let i = value.indexOf(10); i >= 0; i = value.indexOf(10, from)) {
+      line(value.subarray(from, i));
+      from = i + 1;
+    }
+    if (from < value.length) held.push(value.slice(from));
+  }
+}
+
+const statusError = (status: number, error?: string) => {
+  if (status === 429) return new CoachError(error === 'limit' ? 'limit' : 'busy');
+  if (status === 422) return new CoachError('refused');
+  if (status === 503) return new CoachError('voiceoff');
+  return new CoachError('server');
+};
+
 /**
  * The buyer's next line. For spoken rounds pass the rep's recording (heard comes
- * back as text) and the buyer's voice (audio comes back as MP3 base64): one call
- * instead of three.
+ * back as text) and the buyer's voice. The line arrives a sentence at a time:
+ * onSay gets each sentence, with its MP3 as base64, as soon as it is made.
  */
 export async function buyerTurn(
   profile: Profile,
@@ -122,17 +159,71 @@ export async function buyerTurn(
   difficulty: 1 | 2 | 3,
   buyer: BuyerCard,
   log: Line[],
-  opts: { recording?: string; voice?: string } = {},
+  opts: {
+    recording?: string;
+    voice?: string;
+    onHeard?: (text: string) => void;
+    onSay?: (text: string, audio?: string) => void;
+  } = {},
 ): Promise<TurnResult> {
   needAi();
-  if (!live) return demo.buyerTurn(buyer, log);
+  if (!live) {
+    const r = await demo.buyerTurn(buyer, log);
+    opts.onSay?.(r.text);
+    return r;
+  }
   const extra: Record<string, string> = {};
   if (opts.recording) {
     extra.audio = await audioBase64(opts.recording);
     extra.mime = mimeOf(opts.recording);
   }
   if (opts.voice) extra.voice = opts.voice;
-  return call({ action: 'turn', profile: wireProfile(profile), drill: wireDrill(drill), difficulty, buyer, log, ...extra }, 40000);
+  const body = { action: 'turn', profile: wireProfile(profile), drill: wireDrill(drill), difficulty, buyer, log, stream: true, ...extra };
+  const h = await headers();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 40000);
+  const said: string[] = [];
+  let heard: string | undefined;
+  let end: { text: string; ended: boolean } | undefined;
+  let broke: CoachError | undefined;
+  try {
+    const res = await fetch(`${URL_}/functions/v1/${FUNCTION}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...h },
+      body: JSON.stringify(body),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) await fail(res);
+    if (!res.headers.get('content-type')?.includes('event-stream')) {
+      // Nothing was heard, or an older coach that answers in one piece.
+      const r = (await res.json()) as TurnResult;
+      if (r.heard) opts.onHeard?.(r.heard);
+      if (r.text) opts.onSay?.(r.text, r.audio);
+      return r;
+    }
+    await readEvents(res, (e) => {
+      if (e.t === 'heard') opts.onHeard?.((heard = e.text as string));
+      else if (e.t === 'say') {
+        said.push(e.text as string);
+        opts.onSay?.(e.text as string, e.audio as string | undefined);
+      } else if (e.t === 'end') end = e as unknown as typeof end;
+      else if (e.t === 'error') broke = statusError(e.status as number, e.error as string);
+    });
+  } catch (e) {
+    broke = e instanceof CoachError ? e : new CoachError('offline');
+  } finally {
+    clearTimeout(timer);
+  }
+  if (end) return { text: end.text, ended: end.ended, heard };
+  // The line dropped part way: what the buyer already said stands.
+  if (said.length) return { text: said.join(' '), ended: false, heard };
+  throw broke ?? new CoachError('server');
+}
+
+/** Wake the coach while the rep is still talking, so the reply doesn't wait for it to start up. */
+export function warmCoach() {
+  if (!live) return;
+  fetch(`${URL_}/functions/v1/${FUNCTION}?voicecheck=1&apikey=${KEY}`, { headers: { apikey: KEY } }).catch(() => {});
 }
 
 export async function scoreRound(
@@ -204,15 +295,6 @@ export function voiceOn(): Promise<boolean> {
       return false;
     });
   return voiceOk;
-}
-
-/** Address the phone downloads a buyer line from (Deepgram Aura-2, via the coach). */
-export async function voiceSource(text: string, voice: string) {
-  const h = await headers();
-  let q = `speak=${encodeURIComponent(text)}&voice=${voice}&apikey=${KEY}`;
-  // The web player cannot send headers, so the sign-in rides in the address there.
-  if (Platform.OS === 'web') q += `&token=${encodeURIComponent(h.Authorization.slice(7))}`;
-  return { uri: `${URL_}/functions/v1/${FUNCTION}?${q}`, headers: h };
 }
 
 /** Delete the rep's account and everything saved to it (Apple requires this in the app). */
