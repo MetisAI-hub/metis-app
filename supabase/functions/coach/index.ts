@@ -133,6 +133,8 @@ const Req = z.discriminatedUnion('action', [
     voice: z.enum(VOICES).optional(),
     // Newer apps: send the reply sentence by sentence as it is made (see liveTurn).
     stream: z.boolean().optional(),
+    // With stream: the app can play WAV, so the voice comes in short pieces as it is made.
+    wav: z.boolean().optional(),
   }),
   z.object({
     action: z.literal('verdict'),
@@ -194,7 +196,7 @@ Scenario: ${r.drill.scenario}
 Your hidden card (never state these outright; reveal a piece only when the seller earns it with a good question): ${JSON.stringify(r.buyer)}
 Difficulty sets your knowledge, time and scepticism, never rudeness: ${DIFF[r.difficulty - 1]}${personaLine(r.buyer)}
 How you behave, like a real person: you warm up to follow-up questions that reuse your words and to a calm, unhurried seller. You close up under pressure, early pitching, long monologues and arguing. You say yes quickly when you mean it; when you mean no, you hedge slowly ("well... I'd have to...") so the seller can learn to hear hesitation. If the seller never surfaces your real concern or takes risk off the table, the most likely ending is doing nothing ("let me think about it"). If they earn it, agree to a concrete, dated next step. Never go below your walk-away.
-Speak like a real person on the phone: usually one or two short sentences and under 25 words in all, never more than three sentences, no lists, no stage directions, no quotation marks. Never coach the seller. Never mention practice or AI.
+Speak like a real person on the phone: usually one short sentence, sometimes two, under 20 words in all. Only when the seller asks a good open question may you run to 35 words. No lists, no stage directions, no quotation marks. Never coach the seller. Never mention practice or AI.
 There is no time limit. Let the conversation run as long as a real one would, at a natural pace. End it only when it would really end: ${r.drill.ending}. When your line ends the conversation, put [END] at the very end of that line. Never end it just because a few turns have passed.`;
 }
 
@@ -538,6 +540,120 @@ async function tts(text: string, voice: string, info?: DgInfo): Promise<ArrayBuf
   return mp3;
 }
 
+/* The voice in pieces: Deepgram makes speech about twice as fast as it is spoken, so a
+ * whole sentence takes a while. Raw sound is cut at the quiet gaps between words as it
+ * arrives, and each piece goes out as its own small WAV file. */
+const RATE = 24000; // samples a second, 16-bit mono
+const FRAME = RATE / 100; // 10 ms
+const GAP = 7; // frames of quiet that count as a gap between words
+const QUIET = 250; // average loudness (of 32768) below which a frame is quiet
+// Shortest piece worth sending, in frames: small at first to start fast, then bigger to stay ahead.
+const PIECES = [60, 90, 140, 200];
+
+function wavOf(pcm: Int16Array): string {
+  const out = new Uint8Array(44 + pcm.byteLength);
+  const v = new DataView(out.buffer);
+  const tag = (at: number, s: string) => [...s].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+  tag(0, 'RIFF');
+  v.setUint32(4, 36 + pcm.byteLength, true);
+  tag(8, 'WAVEfmt ');
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true);
+  v.setUint32(24, RATE, true);
+  v.setUint32(28, RATE * 2, true);
+  v.setUint16(32, 2, true);
+  v.setUint16(34, 16, true);
+  tag(36, 'data');
+  v.setUint32(40, pcm.byteLength, true);
+  out.set(new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength), 44);
+  return toBase64(out.buffer);
+}
+
+/** Cuts sound into pieces at quiet gaps while it is still arriving. sent counts the pieces of this sentence so far. */
+class Cutter {
+  private pcm = new Int16Array(RATE * 4);
+  private used = 0;
+  private seen = 0; // frames already checked for quiet
+  private quiet = 0;
+  private loud = false;
+  constructor(private sent: { n: number }) {}
+
+  push(samples: Int16Array): Int16Array[] {
+    if (this.used + samples.length > this.pcm.length) {
+      const bigger = new Int16Array((this.used + samples.length) * 2);
+      bigger.set(this.pcm.subarray(0, this.used));
+      this.pcm = bigger;
+    }
+    this.pcm.set(samples, this.used);
+    this.used += samples.length;
+    const out: Int16Array[] = [];
+    while ((this.seen + 1) * FRAME <= this.used) {
+      let sum = 0;
+      for (let i = this.seen * FRAME; i < (this.seen + 1) * FRAME; i++) sum += Math.abs(this.pcm[i]);
+      this.seen++;
+      if (sum / FRAME >= QUIET) {
+        this.quiet = 0;
+        this.loud = true;
+        continue;
+      }
+      this.quiet++;
+      // Skip the silence before the first word, keeping a breath of it.
+      if (!this.loud) {
+        if (this.seen > 3) this.drop(this.seen - 3);
+      } else if (this.quiet >= GAP && this.seen - this.quiet >= PIECES[Math.min(this.sent.n, PIECES.length - 1)]) {
+        out.push(this.take(this.seen - (GAP >> 1)));
+      }
+    }
+    return out;
+  }
+
+  /** Whatever is left once the sentence is complete. */
+  rest(): Int16Array[] {
+    // Nothing said, or only a sliver of silence after the last cut.
+    if (!this.loud || !this.used || (this.quiet >= this.seen && this.seen < 10)) return [];
+    this.sent.n++;
+    return [this.pcm.slice(0, this.used)];
+  }
+
+  private take(frames: number) {
+    const piece = this.pcm.slice(0, frames * FRAME);
+    this.drop(frames);
+    this.sent.n++;
+    return piece;
+  }
+
+  private drop(frames: number) {
+    this.pcm.copyWithin(0, frames * FRAME, this.used);
+    this.used -= frames * FRAME;
+    this.seen -= frames;
+    this.quiet = Math.min(this.quiet, this.seen);
+  }
+}
+
+/** Deepgram Aura-2: a buyer line as it is made, in WAV pieces (base64). */
+async function ttsPieces(text: string, voice: string, sent: { n: number }, piece: (wav: string) => void, info: DgInfo) {
+  const path = `/v1/speak?model=${voice}&encoding=linear16&container=none&sample_rate=${RATE}&mip_opt_out=true`;
+  const res = await deepgram(path, 'application/json', JSON.stringify({ text }), info);
+  if (!res.ok || !res.body) {
+    console.error('Deepgram speak error', res.status, await res.text().catch(() => ''));
+    throw new VoiceFail(reply({ error: 'upstream', deepgram: res.status }, 502));
+  }
+  const cutter = new Cutter(sent);
+  let odd: Uint8Array<ArrayBuffer> = new Uint8Array(0); // half a sample left over from the last read
+  info.bytes = 0;
+  for await (const chunk of res.body) {
+    info.bytes += chunk.length;
+    const all = new Uint8Array(odd.length + chunk.length);
+    all.set(odd);
+    all.set(chunk, odd.length);
+    const even = all.length & ~1;
+    odd = all.slice(even);
+    if (even) cutter.push(new Int16Array(all.buffer, 0, even / 2)).forEach((p) => piece(wavOf(p)));
+  }
+  cutter.rest().forEach((p) => piece(wavOf(p)));
+}
+
 async function transcribe(audio: ArrayBuffer, mime: string) {
   try {
     return reply({ text: await stt(audio, mime) });
@@ -563,11 +679,13 @@ async function speak(text: string, voice: string) {
  * A turn sent back in pieces, one JSON event per line of an event stream:
  *   { t: 'heard', text }          what the rep said
  *   { t: 'say', text, audio? }    one sentence of the buyer's, with its voice (MP3 base64)
+ *   { t: 'more', audio }          with wav: the next piece of that sentence's voice (WAV base64)
  *   { t: 'end', text, ended, ms } the whole line
  *   { t: 'error', status, error } it broke before the buyer said anything
  * The phone plays the first sentence while the rest is still being made.
+ * The day's limit is checked while Claude writes; no voice is made until it says yes.
  */
-function liveTurn(r: Turn, heard: string | undefined, ms: Record<string, number>, t0: number): Response {
+function liveTurn(r: Turn, heard: string | undefined, limit: Promise<Response | null>, ms: Record<string, number>, t0: number): Response {
   const stop = new AbortController();
   const enc = new TextEncoder();
   const since = () => Math.round(performance.now() - t0);
@@ -579,25 +697,57 @@ function liveTurn(r: Turn, heard: string | undefined, ms: Record<string, number>
       const clips: DgInfo[] = [];
       // Voices are made side by side but sent in the order they are spoken.
       let queue = Promise.resolve();
+      const began = since();
+      const allowed = limit.then((over) => {
+        over?.json().then((why) => {
+          if (stop.signal.aborted) return;
+          send({ t: 'error', status: over.status, ...why });
+          stop.abort();
+          out.close();
+        });
+        return !over;
+      });
+      /** One sentence with its voice, whole or in pieces. The voice starts being made now. */
+      const voiced = (text: string): (() => Promise<void>) => {
+        const clip: DgInfo = {};
+        clips.push(clip);
+        const failed = (e: unknown) => console.error('voice for turn failed', e instanceof VoiceFail ? e.res.status : e);
+        if (!r.voice || !dgKey()) return async () => send({ t: 'say', text });
+        const voice = r.voice;
+        const sent = { n: clips.length > 1 ? 1 : 0 };
+        if (!r.wav) {
+          const audio = allowed.then((ok) => (ok ? tts(text, voice, clip).then(toBase64) : undefined)).catch(failed);
+          return async () => send({ t: 'say', text, audio: (await audio) ?? undefined });
+        }
+        // Pieces made before this sentence's turn to speak wait here.
+        const waiting: string[] = [];
+        let first = true;
+        let live = false;
+        const pass = (audio: string) => {
+          send(first ? { t: 'say', text, audio } : { t: 'more', audio });
+          ms.first ??= since();
+          first = false;
+        };
+        const made = allowed
+          .then((ok) => (ok ? ttsPieces(text, voice, sent, (p) => (live ? pass(p) : waiting.push(p)), clip) : undefined))
+          .catch(failed);
+        return async () => {
+          live = true;
+          waiting.splice(0).forEach(pass);
+          await made;
+          if (first) send({ t: 'say', text }); // no voice came: the phone reads it out
+        };
+      };
       try {
         if (heard !== undefined) send({ t: 'heard', text: heard });
         const turn = await buyerTurnLive(
           r,
           (text) => {
-            ms.think ??= since() - (ms.hear ?? 0);
-            const clip: DgInfo = {};
-            clips.push(clip);
-            const audio =
-              r.voice && dgKey()
-                ? tts(text, r.voice, clip)
-                    .then(toBase64)
-                    .catch((e) => {
-                      console.error('voice for turn failed', e instanceof VoiceFail ? e.res.status : e);
-                      return undefined;
-                    })
-                : Promise.resolve(undefined);
+            ms.think ??= since() - began;
+            const speakIt = voiced(text);
             queue = queue.then(async () => {
-              send({ t: 'say', text, audio: await audio });
+              if (!(await allowed)) return;
+              await speakIt();
               ms.first ??= since();
             });
           },
@@ -639,10 +789,17 @@ Deno.serve(async (req) => {
   }
   if (req.method !== 'POST') return reply({ error: 'GET or POST only' }, 405);
 
-  const uid = await caller(req);
+  const t0 = performance.now();
+  let authed = 0;
+  const [uid, body] = await Promise.all([
+    caller(req).then((id) => {
+      authed = performance.now() - t0;
+      return id;
+    }),
+    req.json().catch(() => null),
+  ]);
   if (!uid) return reply({ error: 'signed-out' }, 401);
-
-  const parsed = Req.safeParse(await req.json().catch(() => null));
+  const parsed = Req.safeParse(body);
   if (!parsed.success) return reply({ error: 'Bad request' }, 400);
   const r = parsed.data;
 
@@ -657,11 +814,13 @@ Deno.serve(async (req) => {
   }
 
   // A spoken turn starts hearing the rep while the day's count is checked, to save a round trip.
-  const t0 = performance.now();
+  // ms records how long each step took, so slow turns can be traced in the logs.
+  const t1 = performance.now();
+  const ms: Record<string, number> = { auth: Math.round(authed), read: Math.round(t1 - t0) };
   const heardEarly =
     r.action === 'turn' && r.audio
       ? stt(fromBase64(r.audio), r.mime ?? 'audio/mp4').then(
-          (text) => ({ text, ms: performance.now() - t0 }),
+          (text) => ({ text, ms: performance.now() - t1 }),
           (error: unknown) => ({ error }),
         )
       : null;
@@ -671,8 +830,19 @@ Deno.serve(async (req) => {
       .then((res) => res.body?.cancel())
       .catch(() => {});
   }
-  const over = await overLimit(uid, r.action === 'buyer');
-  if (over) return over;
+  const limit = overLimit(uid, r.action === 'buyer')
+    .catch((e) => {
+      console.error('limit check failed', e);
+      return reply({ error: 'server' }, 500);
+    })
+    .finally(() => {
+      ms.limit = Math.round(performance.now() - t1);
+    });
+  // A live turn gets on with it while the count is checked (see liveTurn).
+  if (!(r.action === 'turn' && r.stream)) {
+    const over = await limit;
+    if (over) return over;
+  }
 
   try {
     switch (r.action) {
@@ -695,8 +865,6 @@ layer is where the real concern sits: "circumstances", "other people" or "self".
         return await speak(r.text, r.voice);
       case 'turn': {
         // Spoken round: hear the rep first. Nothing heard means no buyer line.
-        // ms records how long each step took, so slow turns can be traced in the logs.
-        const ms: Record<string, number> = {};
         let heard: string | undefined;
         let log = r.log;
         if (heardEarly) {
@@ -707,7 +875,7 @@ layer is where the real concern sits: "circumstances", "other people" or "self".
           if (!heard) return reply({ heard: '', text: '', ended: false, ms });
           log = [...log, { who: 'seller' as const, text: heard }].slice(-80);
         }
-        if (r.stream) return liveTurn({ ...r, log }, heard, ms, t0);
+        if (r.stream) return liveTurn({ ...r, log }, heard, limit, ms, t0);
         let t = performance.now();
         const turn = await buyerTurn({ ...r, log });
         ms.think = Math.round(performance.now() - t);

@@ -48,13 +48,15 @@ export default function Onboarding() {
       return;
     }
     if (!(await allowReminders())) {
+      // They have been asked and the phone said no, so the verdict does not ask again.
+      update((s) => ({ ...s, remind: { on: false, at, asked: true } }));
       setRemindNote(
         'Your phone has notifications for Metis turned off. Turn them on in Settings, Notifications, Metis, then pick a time again.',
       );
       return;
     }
     update((s) => ({ ...s, remind: { on: true, at, asked: true } }));
-    track('reminders_on', { at });
+    track('reminders_on', { at, from: editing ? 'corner' : 'setup' });
   };
 
   const leave = async () => {
@@ -122,6 +124,23 @@ export default function Onboarding() {
         ))}
       </View>
 
+      {/* Optional, so "Answer all five" does not count it. Left alone, the first verdict asks instead. */}
+      {!editing && Platform.OS !== 'web' ? (
+        <>
+          <Q>When should Metis nudge you to train?</Q>
+          <Segmented
+            items={[...REMIND_TIMES, { id: -1, name: 'No nudges' }]}
+            value={state.remind?.on ? state.remind.at : state.remind?.asked ? -1 : undefined}
+            onChange={setRemind}
+            columns={2}
+          />
+          <Body dim style={{ marginTop: space.sm }}>
+            Optional. One a day, only on days you have not trained yet. Change it any time in your corner.
+          </Body>
+          {remindNote ? <Body style={{ color: color.blaze, marginTop: space.sm }}>{remindNote}</Body> : null}
+        </>
+      ) : null}
+
       <Button title={editing ? 'Save my corner' : 'Ready. Ring the bell.'} onPress={save} />
       {err ? <Body style={{ color: color.blaze, marginTop: space.sm }}>{err}</Body> : null}
 
@@ -131,7 +150,8 @@ export default function Onboarding() {
             <>
               <Label style={{ marginTop: space.xl }}>REMINDERS</Label>
               <Body dim style={{ marginTop: space.xs }}>
-                One nudge a day at your time, only on days you have not trained yet.
+                One nudge a day at your time, only on days you have not trained yet. Stay away for a week and they thin
+                out, then stop after a month.
               </Body>
               <Segmented
                 items={[
