@@ -95,6 +95,8 @@ export async function makeBuyer(profile: Profile, drill: Drill, notes?: string, 
   return persona ? { ...card, persona } : card;
 }
 
+/** A piece of the buyer's voice, as base64. */
+export type Clip = { data: string; type: 'mp3' | 'wav' };
 export type TurnResult = { text: string; ended: boolean; heard?: string; audio?: string };
 
 /** Read a recording as base64 (the phone's file plumbing is unreliable for raw uploads). */
@@ -150,8 +152,9 @@ const statusError = (status: number, error?: string) => {
 
 /**
  * The buyer's next line. For spoken rounds pass the rep's recording (heard comes
- * back as text) and the buyer's voice. The line arrives a sentence at a time:
- * onSay gets each sentence, with its MP3 as base64, as soon as it is made.
+ * back as text) and the buyer's voice. The line arrives a sentence at a time, and the
+ * voice in short pieces: onSay gets each sentence with the first piece of its voice,
+ * onMore the pieces that follow.
  */
 export async function buyerTurn(
   profile: Profile,
@@ -163,7 +166,8 @@ export async function buyerTurn(
     recording?: string;
     voice?: string;
     onHeard?: (text: string) => void;
-    onSay?: (text: string, audio?: string) => void;
+    onSay?: (text: string, audio?: Clip) => void;
+    onMore?: (audio: Clip) => void;
   } = {},
 ): Promise<TurnResult> {
   needAi();
@@ -178,7 +182,7 @@ export async function buyerTurn(
     extra.mime = mimeOf(opts.recording);
   }
   if (opts.voice) extra.voice = opts.voice;
-  const body = { action: 'turn', profile: wireProfile(profile), drill: wireDrill(drill), difficulty, buyer, log, stream: true, ...extra };
+  const body = { action: 'turn', profile: wireProfile(profile), drill: wireDrill(drill), difficulty, buyer, log, stream: true, wav: true, ...extra };
   const h = await headers();
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 40000);
@@ -198,15 +202,19 @@ export async function buyerTurn(
       // Nothing was heard, or an older coach that answers in one piece.
       const r = (await res.json()) as TurnResult;
       if (r.heard) opts.onHeard?.(r.heard);
-      if (r.text) opts.onSay?.(r.text, r.audio);
+      if (r.text) opts.onSay?.(r.text, r.audio ? { data: r.audio, type: 'mp3' } : undefined);
       return r;
     }
+    // A coach that doesn't know about pieces sends each sentence whole, as MP3 (base64 "//" or "SUQz").
+    const clip = (data: unknown): Clip | undefined =>
+      typeof data === 'string' && data ? { data, type: data.startsWith('UklGR') ? 'wav' : 'mp3' } : undefined;
     await readEvents(res, (e) => {
       if (e.t === 'heard') opts.onHeard?.((heard = e.text as string));
       else if (e.t === 'say') {
         said.push(e.text as string);
-        opts.onSay?.(e.text as string, e.audio as string | undefined);
-      } else if (e.t === 'end') end = e as unknown as typeof end;
+        opts.onSay?.(e.text as string, clip(e.audio));
+      } else if (e.t === 'more') opts.onMore?.(clip(e.audio)!);
+      else if (e.t === 'end') end = e as unknown as typeof end;
       else if (e.t === 'error') broke = statusError(e.status as number, e.error as string);
     });
   } catch (e) {

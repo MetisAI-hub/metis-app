@@ -13,6 +13,7 @@ import * as Speech from 'expo-speech';
 import { File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 
+import type { Clip } from '@/lib/coach';
 import type { BuyerCard } from '@/lib/types';
 import { useCallback, useRef, useState } from 'react';
 
@@ -88,14 +89,14 @@ function robot(clean: string, onDone?: () => void) {
 const cleanLine = (text: string) => text.replace(/\[END\]/gi, '').replace(/\*[^*]+\*/g, '').trim();
 
 /** Get one clip loaded and ready to start. Null means the phone reads that sentence itself. */
-async function loadClip(mp3: string): Promise<Player | null> {
+async function loadClip({ data, type }: Clip): Promise<Player | null> {
   try {
-    let uri = `data:audio/mpeg;base64,${mp3}`;
+    let uri = `data:audio/${type === 'wav' ? 'wav' : 'mpeg'};base64,${data}`;
     if (Platform.OS !== 'web') {
-      const f = new File(Paths.cache, `buyer-line-${n++ % 24}.mp3`);
+      const f = new File(Paths.cache, `buyer-line-${n++ % 40}.${type}`);
       if (f.exists) f.delete();
       f.create();
-      await f.write(mp3, { encoding: 'base64' });
+      await f.write(data, { encoding: 'base64' });
       uri = f.uri;
     }
     // Keep the speaker open between sentences, so the next one starts without a gap.
@@ -107,8 +108,9 @@ async function loadClip(mp3: string): Promise<Player | null> {
 }
 
 /**
- * Speak a buyer line that is still arriving. add() takes each sentence as it lands
- * and plays it straight after the one before; end() says no more are coming.
+ * Speak a buyer line that is still arriving. add() takes each sentence as it lands, with
+ * the first piece of its voice, and more() the pieces that follow. Each plays straight
+ * after the one before; end() says no more are coming.
  * onStart fires when the first sentence starts, onDone once: when the last one
  * finishes or the line is cut off.
  */
@@ -116,12 +118,14 @@ export function sayLine(onStart: () => void, onDone: () => void) {
   hush();
   const mine = token;
   const ready = setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => {});
+  // text is the sentence on its first piece, and empty on the pieces that follow.
   const items: { text: string; clip: Promise<Player | null> }[] = [];
   let next = 0;
   let busy = false;
   let closed = false;
   let started = false;
   let finished = false;
+  let readOut = false; // the phone read this sentence itself, so its other pieces are skipped
 
   const finish = () => {
     if (finished) return;
@@ -149,7 +153,13 @@ export function sayLine(onStart: () => void, onDone: () => void) {
       busy = false;
       if (mine === token) pump();
     };
+    if (text) readOut = false;
+    if (readOut || (!p && !text)) {
+      if (p) drop(p);
+      return onward();
+    }
     if (!p) {
+      readOut = true;
       if (voiceMode === 'natural') voiceMode = 'phone: no voice came back';
       return robot(text, onward);
     }
@@ -160,6 +170,8 @@ export function sayLine(onStart: () => void, onDone: () => void) {
       if (playing || over || mine !== token) return;
       over = true;
       drop(p);
+      if (!text) return onward();
+      readOut = true;
       voiceMode = 'phone: voice did not start';
       robot(text, onward);
     }, 5000);
@@ -176,25 +188,29 @@ export function sayLine(onStart: () => void, onDone: () => void) {
     p.play();
   };
 
+  const put = (text: string, audio?: Clip) => {
+    if (finished || mine !== token) return;
+    items.push({
+      text,
+      // Cut off while the clip was loading: let it go.
+      clip: (audio ? loadClip(audio) : Promise.resolve(null)).then((p) => {
+        if (p && mine !== token) {
+          drop(p);
+          return null;
+        }
+        if (p) lineup.add(p);
+        return p;
+      }),
+    });
+    pump();
+  };
+
   return {
-    add(text: string, mp3?: string) {
+    add(text: string, audio?: Clip) {
       const clean = cleanLine(text);
-      if (!clean || finished || mine !== token) return;
-      const clip = mp3 ? loadClip(mp3) : Promise.resolve(null);
-      items.push({
-        text: clean,
-        // Cut off while the clip was loading: let it go.
-        clip: clip.then((p) => {
-          if (p && mine !== token) {
-            drop(p);
-            return null;
-          }
-          if (p) lineup.add(p);
-          return p;
-        }),
-      });
-      pump();
+      if (clean) put(clean, audio);
     },
+    more: (audio: Clip) => put('', audio),
     end() {
       closed = true;
       pump();

@@ -93,6 +93,7 @@ export default function Ring() {
             show(said);
             speech?.add(text, audio);
           },
+          onMore: (audio) => speech?.more(audio),
         });
         if (recording && !r.heard) {
           setErr("Didn't catch that. Hold the button the whole time you talk.");
